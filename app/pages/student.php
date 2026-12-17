@@ -1,0 +1,400 @@
+<?php
+declare(strict_types=1);
+
+function me(): array
+{
+    $u = current_user();
+    return ensure_profile((int)$u['id'], $u['display_name'], $u['username']);
+}
+
+function colleges(): array
+{
+    return array_filter(array_map('trim', explode("\n", setting('colleges', implode("\n", [
+        'วิทยาลัยอาชีวศึกษาร้อยเอ็ด', 'วิทยาลัยเทคนิคร้อยเอ็ด', 'วิทยาลัยการอาชีพพนมไพร', 'วิทยาลัยการอาชีพเกษตรวิสัย',
+        'วิทยาลัยเกษตรและเทคโนโลยีร้อยเอ็ด', 'วิทยาลัยสารพัดช่างร้อยเอ็ด'])))));
+}
+
+function page_profile(): void
+{
+    $p = me();
+    $uid = (int)$p['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $data = [];
+        foreach (['student_code' => 20, 'prefix' => 20, 'name_th' => 150, 'name_en' => 150, 'nickname' => 50, 'headline' => 200, 'phone' => 30, 'email' => 150,
+                     'line_id' => 60, 'address' => 400, 'college' => 200, 'level' => 20, 'major' => 150, 'department' => 150, 'year_level' => 10, 'study_status' => 30, 'seeking' => 30] as $k => $max) {
+            $data[$k] = input($k, $max);
+        }
+        $data['about'] = input('about', 3000);
+        $errors = [];
+        if ($data['name_th'] === '') $errors[] = 'กรุณากรอกชื่อ-นามสกุล';
+        $bd = input('birthdate');
+        $data['birthdate'] = preg_match('/^\d{4}-\d\d-\d\d$/', $bd) && strtotime($bd) ? $bd : null;
+        $gpa = input('gpa');
+        $data['gpa'] = is_numeric($gpa) && $gpa >= 0 && $gpa <= 4 ? $gpa : null;
+        $gy = input('grad_year');
+        $data['grad_year'] = ctype_digit($gy) && $gy >= 2480 && $gy <= 2700 ? $gy : null;
+        $cid = preg_replace('/\D/', '', input('citizen_id', 20));
+        if ($cid !== '') {
+            if (strlen($cid) !== 13) $errors[] = 'เลขประจำตัวประชาชนต้องมี 13 หลัก';
+            else $data['citizen_id_enc'] = encrypt_secret($cid);
+        }
+        try {
+            $photo = store_upload('photo', true);
+            if ($photo) {
+                delete_upload($p['photo']);
+                $data['photo'] = $photo;
+            }
+        } catch (RuntimeException $ex) {
+            $errors[] = $ex->getMessage();
+        }
+        if ($errors) {
+            foreach ($errors as $m) flash($m, 'bad');
+        } else {
+            update('profiles', $data, 'user_id=?', [$uid]);
+            update('users', ['display_name' => $data['name_th']], 'id=?', [$uid]);
+            flash('บันทึกข้อมูลแล้ว');
+        }
+        redirect(url('profile'));
+    }
+    page('ข้อมูลส่วนตัว', function () use ($p) {
+        $f = function (string $k, string $label, string $type = 'text', string $extra = '') use ($p) {
+            echo '<label>' . e($label) . '<input type="' . $type . '" name="' . $k . '" value="' . e($p[$k]) . '" ' . $extra . '></label>';
+        };
+        $s = function (string $k, string $label, array $opts) use ($p) {
+            echo '<label>' . e($label) . '<select name="' . $k . '"><option value="">- เลือก -</option>';
+            foreach ($opts as $o) echo '<option' . ($p[$k] === $o ? ' selected' : '') . '>' . e($o) . '</option>';
+            echo '</select></label>';
+        }; ?>
+      <h1>ข้อมูลส่วนตัว</h1>
+      <form method="post" enctype="multipart/form-data" class="form">
+        <?= csrf_field() ?>
+        <div class="card form">
+          <div class="row"><?= avatar_html($p, 'lg') ?><label class="grow">รูปถ่าย (JPG/PNG/WEBP ไม่เกิน 5 MB แนะนำชุดนักศึกษา)<input type="file" name="photo" accept="image/*"></label></div>
+          <div class="grid3"><?php $s('prefix', 'คำนำหน้า', ['นาย', 'นางสาว', 'นาง']); $f('name_th', 'ชื่อ-นามสกุล (ไทย)', 'text', 'required'); $f('name_en', 'ชื่อ-นามสกุล (อังกฤษ)'); ?></div>
+          <div class="grid3"><?php $f('nickname', 'ชื่อเล่น'); $f('birthdate', 'วันเกิด', 'date');
+            echo '<label>เลขประชาชน (ใช้ส่ง V-COP เท่านั้น ไม่แสดงในแฟ้ม)<input name="citizen_id" inputmode="numeric" maxlength="17" autocomplete="off" placeholder="' . ($p['citizen_id_enc'] ? 'บันทึกแล้ว เว้นว่างถ้าไม่เปลี่ยน' : '13 หลัก') . '"></label>'; ?></div>
+          <?php $f('headline', 'คำแนะนำตัวสั้น ๆ', 'text', 'placeholder="เช่น นักศึกษา ปวส. ไอที สนใจงานพัฒนาเว็บ"'); ?>
+          <label>เกี่ยวกับฉัน<textarea name="about" rows="4"><?= e($p['about']) ?></textarea></label>
+        </div>
+        <div class="card form">
+          <h2>การศึกษาปัจจุบัน</h2>
+          <div class="grid3"><?php $f('student_code', 'รหัสนักศึกษา');
+            echo '<label>สถานศึกษา<input name="college" list="colleges" value="' . e($p['college']) . '"><datalist id="colleges">';
+            foreach (colleges() as $c) echo '<option value="' . e($c) . '">';
+            echo '</datalist></label>';
+            $s('level', 'ระดับ', ['ปวช.', 'ปวส.', 'ปริญญาตรี']); ?></div>
+          <div class="grid3"><?php $f('department', 'ประเภทวิชา / คณะ'); $f('major', 'สาขาวิชา'); $f('year_level', 'ชั้นปี'); ?></div>
+          <div class="grid4"><?php $f('gpa', 'เกรดเฉลี่ยสะสม', 'number', 'step="0.01" min="0" max="4"'); $s('study_status', 'สถานะ', ['กำลังศึกษา', 'กำลังฝึกงาน', 'สำเร็จการศึกษา']);
+            $f('grad_year', 'ปีที่จบ (พ.ศ.)', 'number'); $s('seeking', 'กำลังมองหา', ['หาที่ฝึกงาน', 'หางานทำ', 'หางานพาร์ตไทม์', 'ศึกษาต่อ']); ?></div>
+        </div>
+        <div class="card form">
+          <h2>การติดต่อ</h2>
+          <div class="grid3"><?php $f('phone', 'โทรศัพท์', 'tel'); $f('email', 'อีเมล', 'email'); $f('line_id', 'LINE ID'); ?></div>
+          <?php $f('address', 'ที่อยู่'); ?>
+        </div>
+        <div class="row"><button class="btn primary">บันทึก</button></div>
+      </form>
+    <?php });
+}
+
+function page_section(): void
+{
+    $p = me();
+    $uid = (int)$p['user_id'];
+    $k = (string)($_GET['s'] ?? 'educations');
+    if (!isset(sections()[$k])) abort(404);
+    $sec = sections()[$k];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $id = (int)input('id');
+        try {
+            if (input('action') === 'delete') {
+                section_delete($k, $uid, $id);
+                flash('ลบรายการแล้ว');
+            } else {
+                [$data, $errors] = section_validate($k, $_POST);
+                if ($errors) {
+                    foreach ($errors as $m) flash($m, 'bad');
+                } else {
+                    $file = store_upload('attachment');
+                    if ($file) {
+                        if ($id) delete_upload(val("SELECT attachment FROM `$k` WHERE id=? AND user_id=?", [$id, $uid]));
+                        $data['attachment'] = $file;
+                    }
+                    section_save($k, $uid, $data, $id);
+                    flash('บันทึกแล้ว');
+                }
+            }
+        } catch (RuntimeException $ex) {
+            if ($ex instanceof PDOException) throw $ex;
+            flash($ex->getMessage(), 'bad');
+        }
+        redirect(url('section', ['s' => $k]));
+    }
+    $edit = isset($_GET['edit']) ? row("SELECT * FROM `$k` WHERE id=? AND user_id=?", [(int)$_GET['edit'], $uid]) : null;
+    $items = section_items($k, $uid);
+    page($sec['label'], function () use ($k, $sec, $edit, $items) { ?>
+      <h1>แฟ้มผลงาน</h1>
+      <div class="tabs"><?php foreach (sections() as $key => $s): ?><a class="<?= $key === $k ? 'on' : '' ?>" href="<?= url('section', ['s' => $key]) ?>"><?= icon($s['icon']) ?><?= e($s['label']) ?></a><?php endforeach; ?></div>
+      <form method="post" enctype="multipart/form-data" class="card form">
+        <h2><?= $edit ? 'แก้ไขรายการ' : 'เพิ่ม' . e($sec['label']) ?></h2>
+        <?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
+        <div class="grid2">
+          <?php foreach ($sec['fields'] as $name => $f):
+              [$label, $type] = $f;
+              $v = e($edit[$name] ?? '');
+              $req = !empty($f[3]) ? 'required' : ''; ?>
+            <label class="<?= $type === 'textarea' ? 'full' : '' ?>"><?= e($label) ?><?= $req ? ' *' : '' ?>
+              <?php if ($type === 'select'): ?><select name="<?= $name ?>" <?= $req ?>><option value="">- เลือก -</option><?php foreach ($f[2] as $o): ?><option <?= ($edit[$name] ?? '') === $o ? 'selected' : '' ?>><?= e($o) ?></option><?php endforeach; ?></select>
+              <?php elseif ($type === 'textarea'): ?><textarea name="<?= $name ?>" rows="3"><?= $v ?></textarea>
+              <?php else: ?><input name="<?= $name ?>" value="<?= $v ?>" <?= $req ?> type="<?= ['date' => 'date', 'year' => 'number', 'number' => 'number', 'gpa' => 'number', 'url' => 'url'][$type] ?? 'text' ?>" <?= $type === 'gpa' ? 'step="0.01" min="0" max="4"' : ($type === 'year' ? 'min="2480" max="2700"' : '') ?>>
+              <?php endif; ?>
+            </label>
+          <?php endforeach; ?>
+          <label class="full">ไฟล์หลักฐาน (รูปหรือ PDF ไม่เกิน 5 MB) <?= !empty($edit['attachment']) ? '— มีไฟล์แล้ว เลือกใหม่เพื่อแทนที่' : '' ?><input type="file" name="attachment" accept="image/*,application/pdf"></label>
+        </div>
+        <?php if (!empty($edit['verified_at'])): ?><p class="alert warn">รายการนี้ผ่านการตรวจสอบแล้ว เมื่อแก้ไขจะต้องตรวจสอบใหม่</p><?php endif; ?>
+        <div class="row"><button class="btn primary">บันทึก</button><?php if ($edit): ?><a class="btn" href="<?= url('section', ['s' => $k]) ?>">ยกเลิก</a><?php endif; ?></div>
+      </form>
+      <?php if (!$items): ?><div class="card empty">ยังไม่มีรายการ เริ่มเพิ่มได้จากแบบฟอร์มด้านบน</div><?php endif; ?>
+      <?php foreach ($items as $i):
+          $values = [];
+          foreach ($sec['fields'] as $name => [$label, $type]) if ((string)$i[$name] !== '') $values[$name] = $type === 'date' ? thai_date($i[$name]) : (string)$i[$name];
+          $title = $values['title'] ?? $values['position'] ?? $values['institution'] ?? $values['name'] ?? '';
+          unset($values['title'], $values['position'], $values['institution'], $values['name']); ?>
+        <div class="card item">
+          <div class="grow"><h3><?= e($title) ?> <?= $i['verified_at'] ? '<span class="verified">✔ ตรวจสอบแล้ว</span>' : '' ?></h3>
+            <p class="muted"><?= e(implode(' · ', $values)) ?></p>
+            <?php if ($i['attachment']): ?><a target="_blank" href="<?= url('file', ['f' => $i['attachment']]) ?>"><?= icon('paperclip') ?> ดูหลักฐาน</a><?php endif; ?></div>
+          <a class="btn small" href="<?= url('section', ['s' => $k, 'edit' => $i['id']]) ?>">แก้ไข</a>
+          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><button class="btn small danger" data-confirm="ลบรายการนี้?">ลบ</button></form>
+        </div>
+      <?php endforeach;
+    });
+}
+
+function page_family(): void
+{
+    $p = me();
+    $uid = (int)$p['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $data = [];
+        foreach (family_fields() as $k => $f) {
+            $v = input($k, $f[1] === 'textarea' ? 3000 : 150);
+            $data[$k] = match ($f[1]) {
+                'money' => $v !== '' && ctype_digit($v) ? min((int)$v, 10000000) : null,
+                'count' => $v !== '' && ctype_digit($v) ? min((int)$v, 30) : null,
+                'select' => in_array($v, $f[2], true) ? $v : '',
+                'textarea' => $v === '' ? null : $v,
+                default => $v,
+            };
+        }
+        $cols = array_keys($data);
+        q('INSERT INTO families(user_id,`' . implode('`,`', $cols) . '`) VALUES(?' . str_repeat(',?', count($cols)) . ') ON DUPLICATE KEY UPDATE '
+            . implode(',', array_map(fn($c) => "`$c`=VALUES(`$c`)", $cols)), [$uid, ...array_values($data)]);
+        flash('บันทึกข้อมูลครอบครัวแล้ว');
+        redirect(url('family'));
+    }
+    $cur = row('SELECT * FROM families WHERE user_id=?', [$uid]) ?? [];
+    page('ข้อมูลครอบครัว', function () use ($cur) { ?>
+      <h1>ข้อมูลสภาพครอบครัว</h1>
+      <div class="alert info">ข้อมูลนี้ไม่แสดงใน e-Portfolio ไม่แสดงต่อสถานประกอบการ และไม่ปรากฏเมื่อสแกน QR ผู้ที่เห็นได้คือคุณ ผู้ดูแลระบบ และกรรมการทุนการศึกษาเฉพาะเมื่อคุณสมัครขอทุน</div>
+      <form method="post" class="card form">
+        <?= csrf_field() ?>
+        <div class="grid3">
+          <?php foreach (family_fields() as $k => $f):
+              [$label, $type] = $f;
+              $v = $cur[$k] ?? ''; ?>
+            <label class="<?= $type === 'textarea' ? 'full' : '' ?>"><?= e($label) ?><?= $type === 'money' ? ' (บาท)' : '' ?>
+              <?php if ($type === 'select'): ?><select name="<?= $k ?>"><option value="">- เลือก -</option><?php foreach ($f[2] as $o): ?><option <?= $v === $o ? 'selected' : '' ?>><?= e($o) ?></option><?php endforeach; ?></select>
+              <?php elseif ($type === 'textarea'): ?><textarea name="<?= $k ?>" rows="4"><?= e($v) ?></textarea>
+              <?php else: ?><input name="<?= $k ?>" value="<?= e($v) ?>" <?= in_array($type, ['money', 'count'], true) ? 'type="number" min="0"' : '' ?>><?php endif; ?>
+            </label>
+          <?php endforeach; ?>
+        </div>
+        <div class="row"><button class="btn primary">บันทึก</button></div>
+      </form>
+    <?php });
+}
+
+function page_share(): void
+{
+    $p = me();
+    $uid = (int)$p['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (input('action') === 'reset') {
+            update('profiles', ['share_token' => bin2hex(random_bytes(16))], 'user_id=?', [$uid]);
+            flash('สร้างลิงก์ใหม่แล้ว QR บนเอกสารเก่าจะใช้ไม่ได้');
+        } else {
+            $data = [];
+            foreach (['share_enabled', 'open_to_companies', 'show_contact', 'show_address', 'consent_vcop'] as $k) $data[$k] = empty($_POST[$k]) ? 0 : 1;
+            $data['consent_at'] = date('Y-m-d H:i:s');
+            update('profiles', $data, 'user_id=?', [$uid]);
+            audit('consent_change', json_encode($data), $uid);
+            flash('บันทึกการตั้งค่าแล้ว');
+        }
+        redirect(url('share'));
+    }
+    $views = rows("SELECT detail, created_at FROM audit_logs WHERE action='view_portfolio' AND target_user_id=? ORDER BY id DESC LIMIT 30", [$uid]);
+    page('การเปิดเผยข้อมูล', function () use ($p, $views) {
+        $link = base_url() . url('view', ['t' => $p['share_token']]);
+        $c = fn(string $k, string $label) => print('<label class="check"><input type="checkbox" name="' . $k . '" value="1" ' . ($p[$k] ? 'checked' : '') . '> ' . $label . '</label>'); ?>
+      <h1>การเปิดเผยข้อมูล</h1>
+      <form method="post" class="card form">
+        <?= csrf_field() ?>
+        <?php $c('share_enabled', '<b>เปิดลิงก์ / QR-Code</b> — ใครมีลิงก์หรือสแกน QR จะดูแฟ้มได้โดยไม่ต้องเข้าสู่ระบบ');
+        $c('open_to_companies', '<b>ให้สถานประกอบการที่ลงทะเบียนค้นหาฉันได้</b>');
+        $c('show_contact', 'แสดงข้อมูลติดต่อ (โทรศัพท์ อีเมล LINE)');
+        $c('show_address', 'แสดงที่อยู่');
+        $c('consent_vcop', 'ยินยอมให้ส่งข้อมูลการศึกษาและการมีงานทำของฉันต่อไปยังระบบ V-COP ของ สอศ.'); ?>
+        <div class="row"><button class="btn primary">บันทึก</button></div>
+      </form>
+      <div class="card">
+        <h2>ลิงก์ e-Portfolio ของฉัน</h2>
+        <?php if ($p['share_enabled']): ?>
+          <div class="row"><div data-qr="<?= e($link) ?>" class="qr-box"></div>
+            <div class="grow"><input readonly value="<?= e($link) ?>" data-select><div class="row"><a class="btn" target="_blank" href="<?= e($link) ?>">เปิดดู</a><button type="button" class="btn" data-copy="<?= e($link) ?>">คัดลอกลิงก์</button></div></div></div>
+          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="reset"><button class="btn danger small" data-confirm="ลิงก์และ QR เดิมจะใช้ไม่ได้ ยืนยัน?">ยกเลิกลิงก์เดิมและสร้างใหม่</button></form>
+        <?php else: ?><p class="muted">ปิดอยู่ เปิดตัวเลือกแรกด้านบนแล้วบันทึกเพื่อใช้ลิงก์และ QR</p><?php endif; ?>
+      </div>
+      <div class="card"><h2>ผู้เข้าชมล่าสุด</h2>
+        <?php if (!$views): ?><p class="muted">ยังไม่มีผู้เข้าชม</p><?php else: ?><table class="table"><?php foreach ($views as $v): ?><tr><td><?= e($v['detail']) ?></td><td class="right muted"><?= e(thai_date($v['created_at'], true)) ?></td></tr><?php endforeach; ?></table><?php endif; ?>
+      </div>
+    <?php });
+}
+
+function page_print(): void
+{
+    $p = me();
+    $uid = (int)$p['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (input('action') === 'enable') {
+            update('profiles', ['share_enabled' => 1, 'consent_at' => date('Y-m-d H:i:s')], 'user_id=?', [$uid]);
+            flash('เปิดลิงก์ / QR แล้ว');
+        } elseif (isset(THEMES[input('theme')])) {
+            update('profiles', ['theme' => input('theme')], 'user_id=?', [$uid]);
+        }
+        redirect(url('print'));
+    }
+    page('ดู / พิมพ์ Portfolio', function () use ($p) { ?>
+      <div class="no-print">
+        <h1>เลือกรูปแบบ e-Portfolio</h1>
+        <form method="post" class="themes"><?= csrf_field() ?>
+          <?php foreach (THEMES as $k => [$name, $desc]): ?>
+            <button name="theme" value="<?= $k ?>" class="theme-card theme-<?= $k ?> <?= $p['theme'] === $k ? 'on' : '' ?>"><i></i><b><?= e($name) ?></b><small><?= e($desc) ?></small></button>
+          <?php endforeach; ?>
+        </form>
+        <?php if (!$p['share_enabled']): ?>
+          <form method="post" class="alert warn row"><?= csrf_field() ?><input type="hidden" name="action" value="enable">
+            <span class="grow">ยังไม่เปิดลิงก์สาธารณะ เอกสารจึงยังไม่มี QR-Code (ผู้ที่สแกนจะเห็นแฟ้มของคุณได้)</span><button class="btn">เปิดและใส่ QR</button></form>
+        <?php elseif (preg_match('~//(localhost|127\.)~', base_url())): ?>
+          <div class="alert warn">QR ชี้ไปที่ localhost ซึ่งโทรศัพท์เครื่องอื่นเปิดไม่ได้ ให้ผู้ดูแลตั้งค่า "URL ของระบบ" ในเมนูตั้งค่า</div>
+        <?php endif; ?>
+        <div class="toolbar"><button class="btn primary" data-print><?= icon('printer') ?> พิมพ์ / บันทึกเป็น PDF</button><span class="muted">ในหน้าต่างพิมพ์ เลือกกระดาษ A4 และเปิด "กราฟิกพื้นหลัง"</span></div>
+      </div>
+      <?php render_portfolio($p, ['contact' => true, 'files' => false, 'qr' => $p['share_enabled'] ? base_url() . url('view', ['t' => $p['share_token']]) : '']);
+    });
+}
+
+const APP_STATUS = ['submitted' => 'ส่งแล้ว', 'reviewing' => 'กำลังพิจารณา', 'interview' => 'นัดสัมภาษณ์', 'accepted' => 'ผ่านการคัดเลือก',
+    'approved' => 'ได้รับทุน', 'rejected' => 'ไม่ผ่าน', 'withdrawn' => 'ถอนใบสมัคร'];
+
+function status_badge(string $s): string
+{
+    $c = in_array($s, ['accepted', 'approved'], true) ? 'ok' : ($s === 'rejected' ? 'bad' : ($s === 'withdrawn' ? '' : 'warn'));
+    return '<span class="badge ' . $c . '">' . e(APP_STATUS[$s] ?? $s) . '</span>';
+}
+
+function apply_opening(int $uid, int $openingId, string $message): void
+{
+    if (!val('SELECT 1 FROM openings WHERE id=? AND is_open=1 AND (close_date IS NULL OR close_date>=CURDATE())', [$openingId])) throw new RuntimeException('ประกาศนี้ปิดรับแล้ว');
+    q("INSERT INTO applications(opening_id,user_id,message) VALUES(?,?,?) ON DUPLICATE KEY UPDATE message=IF(status='withdrawn',VALUES(message),message), status=IF(status='withdrawn','submitted',status)",
+        [$openingId, $uid, mb_substr($message, 0, 2000)]);
+}
+
+function page_jobs(): void
+{
+    $uid = (int)me()['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $oid = (int)input('opening_id');
+        if (input('action') === 'withdraw') {
+            q("UPDATE applications SET status='withdrawn' WHERE opening_id=? AND user_id=?", [$oid, $uid]);
+            flash('ถอนใบสมัครแล้ว');
+        } else {
+            try {
+                apply_opening($uid, $oid, input('message', 2000));
+                flash('ส่งใบสมัครพร้อมแฟ้มผลงานแล้ว');
+            } catch (RuntimeException $ex) {
+                if ($ex instanceof PDOException) throw $ex;
+                flash($ex->getMessage(), 'bad');
+            }
+        }
+        redirect(url('jobs'));
+    }
+    $list = rows("SELECT o.*, u.org_name, u.display_name, a.status app_status FROM openings o JOIN users u ON u.id=o.company_id AND u.status='active'
+        LEFT JOIN applications a ON a.opening_id=o.id AND a.user_id=? WHERE (o.is_open=1 AND (o.close_date IS NULL OR o.close_date>=CURDATE())) OR a.id IS NOT NULL ORDER BY o.id DESC", [$uid]);
+    page('สมัครงาน / ฝึกงาน', function () use ($list) { ?>
+      <h1>สมัครงาน / ฝึกงานฝึกอาชีพ</h1>
+      <?php if (!$list): ?><div class="card empty">ยังไม่มีประกาศรับสมัคร</div><?php endif;
+      foreach ($list as $o): ?>
+        <div class="card">
+          <div class="row"><h2 class="grow"><?= e($o['title']) ?></h2><span class="pill"><?= e($o['kind']) ?></span><?= $o['app_status'] ? status_badge($o['app_status']) : '' ?></div>
+          <p class="muted"><?= icon('building') ?> <?= e($o['org_name'] ?: $o['display_name']) ?> <?= $o['location'] ? '· ' . icon('pin') . ' ' . e($o['location']) : '' ?> <?= $o['seats'] ? '· รับ ' . (int)$o['seats'] . ' คน' : '' ?> <?= $o['close_date'] ? '· ปิดรับ ' . e(thai_date($o['close_date'])) : '' ?></p>
+          <p><?= nl2br(e($o['detail'])) ?></p>
+          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="opening_id" value="<?= (int)$o['id'] ?>">
+            <?php if (!$o['app_status'] || $o['app_status'] === 'withdrawn'): ?>
+              <label>ข้อความถึงสถานประกอบการ<textarea name="message" rows="2"></textarea></label>
+              <div class="row"><button class="btn primary" data-confirm="สถานประกอบการจะเห็นแฟ้มผลงานและข้อมูลติดต่อของคุณ ยืนยันสมัคร?">สมัครด้วยแฟ้มผลงาน</button></div>
+            <?php elseif (in_array($o['app_status'], ['submitted', 'reviewing'], true)): ?>
+              <input type="hidden" name="action" value="withdraw"><div class="row"><button class="btn small danger" data-confirm="ถอนใบสมัคร?">ถอนใบสมัคร</button></div>
+            <?php endif; ?>
+          </form>
+        </div>
+      <?php endforeach;
+    });
+}
+
+function page_scholarships(): void
+{
+    $uid = (int)me()['user_id'];
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $sid = (int)input('scholarship_id');
+        if (input('action') === 'withdraw') {
+            q("UPDATE scholarship_applications SET status='withdrawn' WHERE scholarship_id=? AND user_id=? AND status IN ('submitted','reviewing')", [$sid, $uid]);
+            flash('ถอนใบสมัครทุนแล้ว');
+        } elseif (empty($_POST['consent'])) {
+            flash('ต้องยินยอมให้กรรมการดูข้อมูลครอบครัวก่อนจึงสมัครทุนได้', 'bad');
+        } elseif (!val('SELECT 1 FROM families WHERE user_id=?', [$uid])) {
+            flash('กรุณากรอกข้อมูลครอบครัวก่อนสมัครทุน', 'warn');
+            redirect(url('family'));
+        } elseif (val('SELECT 1 FROM scholarships WHERE id=? AND is_open=1 AND (close_date IS NULL OR close_date>=CURDATE()) AND (open_date IS NULL OR open_date<=CURDATE())', [$sid])) {
+            q("INSERT INTO scholarship_applications(scholarship_id,user_id,reason,family_consent_at) VALUES(?,?,?,NOW())
+               ON DUPLICATE KEY UPDATE reason=IF(status='withdrawn',VALUES(reason),reason), status=IF(status='withdrawn','submitted',status)", [$sid, $uid, input('reason', 3000)]);
+            flash('ส่งใบสมัครทุนแล้ว');
+        } else {
+            flash('ทุนนี้ยังไม่เปิดหรือปิดรับแล้ว', 'bad');
+        }
+        redirect(url('scholarships'));
+    }
+    $list = rows('SELECT s.*, a.status app_status FROM scholarships s LEFT JOIN scholarship_applications a ON a.scholarship_id=s.id AND a.user_id=?
+        WHERE (s.is_open=1 AND (s.close_date IS NULL OR s.close_date>=CURDATE())) OR a.id IS NOT NULL ORDER BY s.id DESC', [$uid]);
+    page('ทุนการศึกษา', function () use ($list) { ?>
+      <h1>ทุนการศึกษา</h1>
+      <?php if (!$list): ?><div class="card empty">ยังไม่มีทุนที่เปิดรับ</div><?php endif;
+      foreach ($list as $s): ?>
+        <div class="card">
+          <div class="row"><h2 class="grow"><?= e($s['title']) ?></h2><?= $s['app_status'] ? status_badge($s['app_status']) : '' ?></div>
+          <p class="muted"><?= e($s['sponsor']) ?> <?= $s['amount'] ? '· ทุนละ ' . number_format((int)$s['amount']) . ' บาท' : '' ?> <?= $s['seats'] ? '· ' . (int)$s['seats'] . ' ทุน' : '' ?> <?= $s['close_date'] ? '· ปิดรับ ' . e(thai_date($s['close_date'])) : '' ?></p>
+          <p><?= nl2br(e($s['criteria'])) ?></p>
+          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="scholarship_id" value="<?= (int)$s['id'] ?>">
+            <?php if (!$s['app_status'] || $s['app_status'] === 'withdrawn'): ?>
+              <label>เหตุผลที่ขอรับทุน<textarea name="reason" rows="3" required></textarea></label>
+              <label class="check"><input type="checkbox" name="consent" value="1" required> ยินยอมให้กรรมการทุนดูแฟ้มผลงานและข้อมูลสภาพครอบครัวของฉันเพื่อพิจารณาทุน</label>
+              <div class="row"><button class="btn primary">สมัครทุน</button></div>
+            <?php elseif (in_array($s['app_status'], ['submitted', 'reviewing'], true)): ?>
+              <input type="hidden" name="action" value="withdraw"><div class="row"><button class="btn small danger" data-confirm="ถอนใบสมัครทุน?">ถอนใบสมัคร</button></div>
+            <?php endif; ?>
+          </form>
+        </div>
+      <?php endforeach;
+    });
+}
