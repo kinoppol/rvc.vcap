@@ -37,8 +37,10 @@ function render_layout(string $title, string $content, array $opt = []): void
     $u = null;
     $ai = [];
     $pending = 0;
+    $canRegister = true;
     try {
         $u = current_user();
+        if (!$u) $canRegister = !sso_only();
         if ($u) {
             $ai = ai_public_providers();
             if ($u['role'] === 'admin') $pending = count((new Migrator(db()))->pending());
@@ -97,7 +99,7 @@ function render_layout(string $title, string $content, array $opt = []): void
     <a class="brand" href="<?= url() ?>"><span class="logo">VCAP</span><span class="brand-text"><b>e-Portfolio อาชีวศึกษา</b><small>จังหวัดร้อยเอ็ด</small></span></a>
     <div class="top-actions">
       <a class="btn small" href="<?= url('login') ?>">เข้าสู่ระบบ</a>
-      <a class="btn small primary" href="<?= url('register') ?>">สมัครใช้งาน</a>
+      <?php if ($canRegister): ?><a class="btn small primary" href="<?= url('register') ?>">สมัครใช้งาน</a><?php endif; ?>
     </div>
   </header>
   <main class="container">

@@ -13,16 +13,22 @@ function start_user_session(array $u, bool $sso = false): void
 function page_login(): void
 {
     if (current_user()) redirect(url());
+    $ssoOnly = sso_only();
+    $back = url('login', $ssoOnly ? ['admin' => 1] : []);
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = input('username', 60);
         $ip = $_SERVER['REMOTE_ADDR'] ?? '';
         $fails = (int)val('SELECT COUNT(*) FROM login_attempts WHERE username=? AND ip=? AND created_at > NOW() - INTERVAL 15 MINUTE', [$name, $ip]);
         if ($fails >= 8) {
             flash('ลองผิดหลายครั้งเกินไป กรุณารอ 15 นาที', 'bad');
-            redirect(url('login'));
+            redirect($back);
         }
         $u = row('SELECT * FROM users WHERE username=?', [$name]);
         if ($u && password_verify((string)($_POST['password'] ?? ''), $u['password_hash'])) {
+            if ($ssoOnly && $u['role'] !== 'admin') {
+                flash('บัญชีนี้ต้องลงชื่อเข้าใช้ผ่านระบบ RVC-ONE การใช้รหัสผ่านเปิดเฉพาะผู้ดูแลระบบ', 'warn');
+                redirect(url('login'));
+            }
             if ($u['status'] !== 'active') {
                 flash($u['status'] === 'pending' ? 'บัญชีนี้รอผู้ดูแลอนุมัติ' : 'บัญชีนี้ถูกระงับการใช้งาน', 'warn');
                 redirect(url('login'));
@@ -33,22 +39,29 @@ function page_login(): void
         }
         insert('login_attempts', ['username' => $name, 'ip' => $ip]);
         flash('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'bad');
-        redirect(url('login'));
+        redirect($back);
     }
-    page('เข้าสู่ระบบ', function () { ?>
+    $adminForm = $ssoOnly && isset($_GET['admin']);
+    page('เข้าสู่ระบบ', function () use ($ssoOnly, $adminForm) { ?>
       <div class="card auth">
-        <h1>เข้าสู่ระบบ</h1>
-        <?php if (oa_enabled()): ?>
+        <h1><?= $adminForm ? 'เข้าสู่ระบบสำหรับผู้ดูแล' : 'เข้าสู่ระบบ' ?></h1>
+        <?php if ($adminForm): ?>
+          <p class="muted">ใช้เมื่อ RVC-ONE มีปัญหา เฉพาะบัญชีผู้ดูแลระบบ</p>
+        <?php elseif (oa_enabled()): ?>
           <a class="btn primary block" href="auth/login.php">ลงชื่อเข้าใช้ผ่านระบบ RVC-ONE</a>
-          <p class="muted center">หรือใช้บัญชีของ VCAP</p>
+          <?php if (!$ssoOnly): ?><p class="muted center">หรือใช้บัญชีของ VCAP</p><?php endif; ?>
         <?php endif; ?>
+        <?php if (!$ssoOnly || $adminForm): ?>
         <form method="post" class="form">
           <?= csrf_field() ?>
-          <label>ชื่อผู้ใช้ (นักศึกษาใช้รหัสประจำตัว)<input name="username" required autofocus autocomplete="username"></label>
+          <label><?= $adminForm ? 'ชื่อผู้ใช้' : 'ชื่อผู้ใช้ (นักศึกษาใช้รหัสประจำตัว)' ?><input name="username" required autofocus autocomplete="username"></label>
           <label>รหัสผ่าน<input type="password" name="password" required autocomplete="current-password"></label>
           <button class="btn primary block">เข้าสู่ระบบ</button>
         </form>
-        <p class="muted center">ยังไม่มีบัญชี? <a href="<?= url('register') ?>">สมัครใช้งาน</a></p>
+        <?php endif; ?>
+        <?php if ($adminForm): ?><p class="muted center"><a href="<?= url('login') ?>">กลับไปเข้าสู่ระบบผ่าน RVC-ONE</a></p>
+        <?php elseif ($ssoOnly): ?><p class="muted center" style="margin-top:16px"><a href="<?= url('login', ['admin' => 1]) ?>">ลงชื่อเข้าใช้ด้วยรหัสผ่าน (เฉพาะผู้ดูแลระบบ)</a></p>
+        <?php else: ?><p class="muted center">ยังไม่มีบัญชี? <a href="<?= url('register') ?>">สมัครใช้งาน</a></p><?php endif; ?>
       </div>
     <?php });
 }
@@ -56,6 +69,10 @@ function page_login(): void
 function page_register(): void
 {
     if (current_user()) redirect(url());
+    if (sso_only()) {
+        flash('ระบบเปิดให้เข้าใช้ผ่าน RVC-ONE เท่านั้น จึงปิดรับสมัครบัญชี', 'warn');
+        redirect(url('login'));
+    }
     $allowed = ['company' => 'สถานประกอบการ', 'committee' => 'กรรมการทุนการศึกษา'];
     if (setting('student_register', '1') === '1') $allowed = ['student' => 'นักเรียน/นักศึกษา'] + $allowed;
 
@@ -176,7 +193,7 @@ function page_home(): void
             <span class="pill">e-Portfolio อาชีวศึกษาจังหวัดร้อยเอ็ด</span>
             <h1>เก็บทุกฝีมือ<br><em>ส่งต่อสู่การมีงานทำ</em></h1>
             <p>รวมประวัติการศึกษา การฝึกงาน ผลงาน และทักษะไว้ที่เดียว พิมพ์เป็นเอกสารสวย ๆ พร้อม QR Code ให้สถานประกอบการตรวจดูได้</p>
-            <div class="row center"><a class="btn primary big" href="<?= url('login') ?>">เข้าสู่ระบบ</a><a class="btn big" href="<?= url('register') ?>">สมัครใช้งาน</a></div>
+            <div class="row center"><a class="btn primary big" href="<?= url('login') ?>">เข้าสู่ระบบ</a><?php if (!sso_only()): ?><a class="btn big" href="<?= url('register') ?>">สมัครใช้งาน</a><?php endif; ?></div>
           </section>
           <div class="grid3">
             <div class="card feature"><span class="stat-ico"><?= icon('graduation') ?></span><h3>นักเรียนนักศึกษา</h3><p>สร้างแฟ้มผลงาน เลือกรูปแบบ พิมพ์สมัครงาน สมัครฝึกงาน และขอทุน</p></div>

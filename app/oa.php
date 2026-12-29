@@ -36,6 +36,9 @@ function oa_secret(): string { return oa_config('OA_CLIENT_SECRET') ?: decrypt_s
 
 function oa_enabled(): bool { return oa_secret() !== ''; }
 
+/** บังคับเข้าผ่าน RVC-ONE อย่างเดียว (ผู้ดูแลยังใช้รหัสผ่านได้) ถ้าไม่มี secret จะกลับไปใช้รหัสผ่านเอง กันถูกล็อกทั้งระบบ */
+function sso_only(): bool { return setting('login_mode', 'both') === 'sso' && oa_enabled(); }
+
 /** ตรวจ client_id + secret ด้วยโทเคนปลอม: ถ้า secret ถูก RVC-ONE จะปฏิเสธที่ตัวโทเคนแทน invalid_client */
 function oa_check_secret(#[SensitiveParameter] string $secret): void
 {
