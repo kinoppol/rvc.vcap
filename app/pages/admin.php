@@ -151,6 +151,7 @@ function page_users(): void
           <td class="nowrap muted"><?= e(thai_date($u['last_login_at'], true)) ?: '-' ?></td>
           <td><div class="row end">
             <?php if ($u['role'] === 'student'): ?><a class="btn tiny" href="<?= url('portfolio', ['id' => $id]) ?>">e-Portfolio</a><?php endif;
+            if ($u['status'] === 'active' && $u['role'] !== 'admin') impersonate_button($id, $u['display_name']);
             if ($id !== $me):
                 if (!empty($u['oa_user_id']) && in_array($u['role'], STAFF_ROLES, true)) {
                     modal_button("m-role-$id", 'สิทธิ์', '', 'btn tiny');

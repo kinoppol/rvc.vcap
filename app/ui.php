@@ -23,6 +23,12 @@ function modal(string $id, string $title, callable $body, bool $open = false): v
   </dialog>
 <?php }
 
+/** ปุ่มให้ผู้ดูแลสวมสิทธิ์ผู้ใช้ */
+function impersonate_button(int $id, string $name, string $class = 'btn tiny'): void
+{ ?>
+  <form method="post" action="<?= url('impersonate') ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><button class="<?= e($class) ?>" data-confirm="<?= e("สวมสิทธิ์เป็น $name? ทุกการกระทำจะมีผลกับบัญชีนี้จริง") ?>">สวมสิทธิ์</button></form>
+<?php }
+
 /** URL ของหน้าเดิมพร้อมตัวกรองและเลขหน้าที่ใช้อยู่ ใช้ redirect หลังบันทึก */
 function list_url(string $page): string
 {

@@ -35,11 +35,13 @@ function nav_items(?array $u): array
 function render_layout(string $title, string $content, array $opt = []): void
 {
     $u = null;
+    $imp = null;
     $ai = [];
     $pending = 0;
     $canRegister = true;
     try {
         $u = current_user();
+        $imp = $u ? impersonator() : null;
         if (!$u) $canRegister = !sso_only();
         if ($u) {
             $ai = ai_public_providers();
@@ -85,10 +87,14 @@ function render_layout(string $title, string $content, array $opt = []): void
       <button type="button" class="icon-btn menu-btn" data-menu aria-label="เปิดเมนู"><?= icon('menu') ?></button>
       <div class="crumb"><span><?= e(ROLES[$u['role']]) ?></span><?= icon('chevron') ?><b><?= e($title) ?></b></div>
       <div class="top-actions">
-        <a class="btn ghost small" href="<?= url('password') ?>"><?= icon('key') ?><span>เปลี่ยนรหัสผ่าน</span></a>
+        <?php if (!$imp): ?><a class="btn ghost small" href="<?= url('password') ?>"><?= icon('key') ?><span>เปลี่ยนรหัสผ่าน</span></a><?php endif; ?>
         <form method="post" action="<?= url('logout') ?>"><?= csrf_field() ?><button class="btn ghost small"><?= icon('logout') ?><span>ออกจากระบบ</span></button></form>
       </div>
     </header>
+    <?php if ($imp): ?>
+      <div class="imp-bar no-print" role="status"><span>กำลังสวมสิทธิ์เป็น <b><?= e($u['display_name']) ?></b> (<?= e(ROLES[$u['role']]) ?>) โดย <?= e($imp['display_name'] ?: $imp['username']) ?></span>
+        <form method="post" action="<?= url('unimpersonate') ?>"><?= csrf_field() ?><button class="btn small">คืนสิทธิ์ Admin</button></form></div>
+    <?php endif; ?>
     <main class="content">
       <?php foreach ($flashes as [$type, $msg]): ?><div class="alert <?= e($type) ?>"><?= e($msg) ?></div><?php endforeach; ?>
       <?= $content ?>

@@ -140,9 +140,39 @@ function create_user(string $role, string $username, string $password, string $d
     return $id;
 }
 
+/** ผู้ดูแลเข้าใช้งานในฐานะผู้ใช้อื่น ไม่อนุญาตให้สวมสิทธิ์ผู้ดูแลด้วยกัน */
+function page_impersonate(): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') redirect(url('users'));
+    $admin = current_user();
+    $t = row("SELECT * FROM users WHERE id=? AND status='active' AND role<>'admin'", [(int)input('id')]);
+    if (!$t) {
+        flash('สวมสิทธิ์ได้เฉพาะบัญชีที่ใช้งานอยู่และไม่ใช่ผู้ดูแลระบบ', 'bad');
+        redirect(url('users'));
+    }
+    audit('impersonate_start', "{$t['username']} ({$t['display_name']})", (int)$t['id']);
+    session_regenerate_id(true);
+    $_SESSION = ['uid' => (int)$t['id'], 'impersonator' => (int)$admin['id'], 'impersonator_sso' => !empty($_SESSION['sso'])];
+    redirect(url());
+}
+
+function page_unimpersonate(): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !impersonator()) redirect(url());
+    $t = current_user();
+    session_regenerate_id(true);
+    restore_admin_session();
+    impersonator(true);
+    current_user(true);
+    audit('impersonate_end', "{$t['username']} ({$t['display_name']})", (int)$t['id']);
+    flash('คืนสิทธิ์ผู้ดูแลระบบแล้ว');
+    redirect(url('users'));
+}
+
 function page_logout(): void
 {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (impersonator()) audit('impersonate_end', 'ออกจากระบบ', (int)current_user()['id']);
         $_SESSION = [];
         session_regenerate_id(true);
     }
@@ -152,6 +182,10 @@ function page_logout(): void
 function page_password(): void
 {
     $u = current_user();
+    if (impersonator()) {
+        flash('เปลี่ยนรหัสผ่านของผู้อื่นระหว่างสวมสิทธิ์ไม่ได้', 'warn');
+        redirect(url());
+    }
     if ($u['password_hash'] === OA_NO_PASSWORD) {
         flash('บัญชีนี้เข้าสู่ระบบผ่าน RVC-ONE กรุณาเปลี่ยนรหัสผ่านที่ RVC-ONE', 'warn');
         redirect(url());

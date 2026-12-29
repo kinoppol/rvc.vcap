@@ -145,9 +145,37 @@ function current_user(bool $refresh = false): ?array
     if ($refresh || $user === false) {
         $id = (int)($_SESSION['uid'] ?? 0);
         $user = $id ? row("SELECT * FROM users WHERE id=? AND status='active'", [$id]) : null;
+        if (isset($_SESSION['impersonator'])) {
+            if (!impersonator(true)) {
+                // ผู้ดูแลตัวจริงถูกระงับหรือถูกถอดสิทธิ์ระหว่างสวมสิทธิ์
+                $user = null;
+                unset($_SESSION['impersonator']);
+            } elseif (!$user || $user['role'] === 'admin') {
+                restore_admin_session(); // บัญชีที่สวมอยู่ถูกระงับหรือกลายเป็นผู้ดูแล
+                $user = row("SELECT * FROM users WHERE id=? AND status='active'", [$_SESSION['uid']]);
+                impersonator(true);
+            }
+        }
         if ($id && !$user) unset($_SESSION['uid']);
     }
     return $user;
+}
+
+/** ผู้ดูแลตัวจริงขณะสวมสิทธิ์ผู้อื่น หรือ null ถ้าไม่ได้สวมสิทธิ์ */
+function impersonator(bool $refresh = false): ?array
+{
+    static $admin = false;
+    if ($refresh || $admin === false) {
+        $id = (int)($_SESSION['impersonator'] ?? 0);
+        $admin = $id ? row("SELECT * FROM users WHERE id=? AND status='active' AND role='admin'", [$id]) : null;
+    }
+    return $admin;
+}
+
+/** คืน session ให้ผู้ดูแลตัวจริง ข้อมูลอื่นที่เกิดระหว่างสวมสิทธิ์ถูกทิ้งทั้งหมด */
+function restore_admin_session(): void
+{
+    $_SESSION = ['uid' => (int)$_SESSION['impersonator']] + (!empty($_SESSION['impersonator_sso']) ? ['sso' => true] : []);
 }
 
 function require_role(string ...$roles): array
@@ -163,8 +191,10 @@ function require_role(string ...$roles): array
 
 function audit(string $action, string $detail = '', ?int $target = null): void
 {
+    $user = current_user();
+    if ($admin = impersonator()) $detail = "[สวมสิทธิ์โดย {$admin['display_name']} #{$admin['id']}] $detail";
     insert('audit_logs', [
-        'user_id' => current_user()['id'] ?? null,
+        'user_id' => $user['id'] ?? null,
         'action' => $action,
         'target_user_id' => $target,
         'detail' => mb_substr($detail, 0, 4000),

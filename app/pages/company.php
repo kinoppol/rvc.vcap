@@ -44,7 +44,7 @@ function page_students(): void
           <td><?= e(trim($p['level'] . ' ' . $p['major'])) ?: '-' ?><?php if ($p['department']): ?><br><small class="muted"><?= e($p['department']) ?></small><?php endif; ?></td>
           <td><?= e($p['college']) ?></td><td><?php if ($p['seeking']): ?><span class="pill nowrap"><?= e($p['seeking']) ?></span><?php endif; ?></td>
           <td class="nowrap muted"><?= e(thai_date($p['updated_at'])) ?></td>
-          <td><div class="row end"><a class="btn small" href="<?= url('portfolio', ['id' => $p['user_id']]) ?>">ดู e-Portfolio</a><?php if ($admin) share_button($p, 'btn small'); ?></div></td>
+          <td><div class="row end"><a class="btn small" href="<?= url('portfolio', ['id' => $p['user_id']]) ?>">ดู e-Portfolio</a><?php if ($admin) { share_button($p, 'btn small'); impersonate_button((int)$p['user_id'], $p['name_th'], 'btn small'); } ?></div></td>
         <?php });
     });
 }
