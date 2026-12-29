@@ -34,3 +34,4 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 require APP_DIR . '/core.php';
 require APP_DIR . '/Migrator.php';
 require APP_DIR . '/sections.php';
+require APP_DIR . '/oa.php';

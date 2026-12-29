@@ -7,7 +7,7 @@ require APP_DIR . '/portfolio.php';
 
 function dispatch(string $p): void
 {
-    $any = ['student', 'company', 'committee', 'admin'];
+    $any = array_keys(ROLES);
     // route => [ไฟล์ใน pages, ฟังก์ชัน, บทบาทที่อนุญาต (null = ไม่ต้องเข้าสู่ระบบ)]
     $routes = [
         'home' => ['auth', 'page_home', null], 'login' => ['auth', 'page_login', null], 'register' => ['auth', 'page_register', null],
@@ -32,7 +32,7 @@ function dispatch(string $p): void
         if (!isset($routes[$p])) abort(404);
         [$file, $fn, $roles] = $routes[$p];
         if ($roles !== null) require_role(...$roles);
-        if (!in_array($p, ['password', 'logout', 'view', 'file'], true) && (current_user()['must_change_password'] ?? 0)) {
+        if (!in_array($p, ['password', 'logout', 'view', 'file'], true) && empty($_SESSION['sso']) && (current_user()['must_change_password'] ?? 0)) {
             flash('กรุณาเปลี่ยนรหัสผ่านเริ่มต้นก่อนใช้งาน', 'warn');
             redirect(url('password'));
         }

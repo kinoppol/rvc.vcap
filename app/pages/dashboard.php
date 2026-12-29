@@ -40,11 +40,14 @@ function page_dashboard(array $u): void
             stat_card('ที่คุณยังไม่ให้คะแนน', (int)val("SELECT COUNT(*) FROM scholarship_applications a LEFT JOIN scholarship_reviews r ON r.application_id=a.id AND r.reviewer_id=? WHERE r.id IS NULL AND a.status IN ('submitted','reviewing')", [$u['id']]), url('reviews'), 'clock');
             stat_card('ทุนที่เปิดรับ', (int)val('SELECT COUNT(*) FROM scholarships WHERE is_open=1'), url('manage_scholarships'), 'award'); ?>
           </div>
+        <?php } elseif ($u['role'] === 'staff') { ?>
+          <h1>สวัสดี <?= e($u['display_name']) ?></h1>
+          <div class="card"><p>บัญชีครูและบุคลากรของคุณพร้อมใช้งานแล้ว หากต้องพิจารณาทุนการศึกษาหรือดูแลระบบ กรุณาแจ้งผู้ดูแลให้กำหนดสิทธิ์</p></div>
         <?php } else { ?>
           <div class="page-head"><div><h1>ภาพรวมระบบ</h1><p class="muted">ข้อมูล ณ <?= e(thai_date(date('Y-m-d H:i:s'), true)) ?> น.</p></div></div>
           <h2 class="sec-title">ผู้ใช้งานตามบทบาท</h2>
           <div class="grid4">
-            <?php foreach (ROLES as $k => $l) stat_card($l, (int)val('SELECT COUNT(*) FROM users WHERE role=?', [$k]), url('users', ['role' => $k]), ['student' => 'graduation', 'company' => 'building', 'committee' => 'award', 'admin' => 'shield'][$k]);
+            <?php foreach (ROLES as $k => $l) stat_card($l, (int)val('SELECT COUNT(*) FROM users WHERE role=?', [$k]), url('users', ['role' => $k]), ['student' => 'graduation', 'company' => 'building', 'committee' => 'award', 'staff' => 'users', 'admin' => 'shield'][$k]);
             ?>
           </div><h2 class="sec-title">งานที่ต้องดำเนินการ</h2><div class="grid4">
             <?php stat_card('บัญชีรออนุมัติ', (int)val("SELECT COUNT(*) FROM users WHERE status='pending'"), url('users', ['status' => 'pending']), 'clock');

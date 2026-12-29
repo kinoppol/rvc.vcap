@@ -4,10 +4,37 @@ declare(strict_types=1);
 require_once APP_DIR . '/pages/auth.php';
 require_once APP_DIR . '/pages/student.php';
 
+const STAFF_ROLES = ['staff', 'committee', 'admin'];
+
+/** กำหนดสิทธิ์ให้บุคลากรที่ซิงค์จาก RVC-ONE */
+function set_staff_role(int $id, string $role): bool
+{
+    if (!in_array($role, STAFF_ROLES, true) || $id === (int)current_user()['id']) return false;
+    $old = val("SELECT role FROM users WHERE id=? AND oa_user_id IS NOT NULL AND role IN ('staff','committee','admin')", [$id]);
+    if ($old === null) return false;
+    update('users', ['role' => $role], 'id=?', [$id]);
+    audit('user_role', "$old → $role", $id);
+    return true;
+}
+
+function run_oa_sync(bool $full): void
+{
+    set_time_limit(0);
+    ignore_user_abort(true);
+    session_write_close(); // ไม่ให้แท็บอื่นค้างระหว่างรอ RVC-ONE
+    try {
+        $msg = ['ซิงค์แล้ว — ' . oa_sync_summary(oa_sync($full)), 'ok'];
+    } catch (OaException $ex) {
+        $msg = ['ซิงค์ไม่สำเร็จ — ' . $ex->getMessage(), 'bad'];
+    }
+    session_start();
+    flash(...$msg);
+}
+
 function set_user_status(int $id, string $status): bool
 {
     if (!in_array($status, ['active', 'disabled'], true) || $id === (int)current_user()['id']) return false;
-    q('UPDATE users SET status=? WHERE id=?', [$status, $id]);
+    q('UPDATE users SET status=?, oa_prev_status=NULL WHERE id=?', [$status, $id]);
     audit('user_status', $status, $id);
     return true;
 }
@@ -45,6 +72,11 @@ function page_users(): void
         $id = (int)input('id');
         if ($action === 'status') {
             flash(set_user_status($id, input('status')) ? 'อัปเดตสถานะแล้ว' : 'ไม่สามารถเปลี่ยนสถานะบัญชีนี้', 'ok');
+        } elseif ($action === 'role') {
+            $ok = set_staff_role($id, input('role'));
+            flash($ok ? 'เปลี่ยนสิทธิ์แล้ว' : 'ไม่สามารถเปลี่ยนสิทธิ์บัญชีนี้', $ok ? 'ok' : 'bad');
+        } elseif ($action === 'oa_sync') {
+            run_oa_sync(input('mode') === 'full');
         } elseif ($action === 'reset') {
             $temp = bin2hex(random_bytes(5));
             update('users', ['password_hash' => password_hash($temp, PASSWORD_DEFAULT), 'must_change_password' => 1], 'id=? AND id<>?', [$id, current_user()['id']]);
@@ -80,6 +112,14 @@ function page_users(): void
     $list = rows('SELECT * FROM users WHERE ' . implode(' AND ', $where) . " ORDER BY status='pending' DESC, id DESC LIMIT 200", $params);
     page('ผู้ใช้งาน', function () use ($list, $role, $status, $kw) { ?>
       <h1>ผู้ใช้งาน</h1>
+      <?php $last = json_decode(setting('oa_sync_last'), true); ?>
+      <div class="card"><h2>ซิงค์รายชื่อจาก RVC-ONE</h2>
+        <?php if (!oa_enabled()): ?><div class="alert warn">ยังไม่ได้ตั้งค่า OA_CLIENT_SECRET (ดู README)</div>
+        <?php else: ?>
+          <p class="muted"><?= $last ? 'ล่าสุด ' . e(thai_date($last['at'], true)) . ' — ' . e($last['summary']) : 'ยังไม่เคยซิงค์' ?></p>
+          <form method="post" class="row" data-busy="กำลังซิงค์จาก RVC-ONE อาจใช้เวลาหลายนาที"><?= csrf_field() ?><input type="hidden" name="action" value="oa_sync">
+            <button class="btn primary" name="mode" value="changes">ซิงค์รายการที่เปลี่ยน</button><button class="btn" name="mode" value="full">ซิงค์ทั้งหมดใหม่</button></form>
+        <?php endif; ?></div>
       <div class="grid2">
         <form method="post" class="card form"><h2>เพิ่มบัญชี</h2><?= csrf_field() ?><input type="hidden" name="action" value="create">
           <div class="grid2">
@@ -101,8 +141,13 @@ function page_users(): void
         <?php foreach ($list as $u): ?><tr>
           <td><?= e($u['username']) ?></td>
           <td><?= e($u['display_name']) ?><br><small class="muted"><?= e(implode(' · ', array_filter([$u['org_name'], $u['org_detail'], $u['phone'], $u['email']]))) ?></small></td>
-          <td><?= e(ROLES[$u['role']]) ?></td>
-          <td><span class="badge <?= ['active' => 'ok', 'pending' => 'warn', 'disabled' => 'bad'][$u['status']] ?>"><?= ['active' => 'ใช้งาน', 'pending' => 'รออนุมัติ', 'disabled' => 'ระงับ'][$u['status']] ?></span></td>
+          <td><?= e(ROLES[$u['role']]) ?><?php if (!empty($u['oa_user_id'])): ?><br><small class="muted">RVC-ONE</small>
+            <?php if (in_array($u['role'], STAFF_ROLES, true) && (int)$u['id'] !== (int)current_user()['id']): ?>
+              <form method="post" class="row wrap"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
+                <select name="role" aria-label="สิทธิ์" style="min-width:190px"><?php foreach (STAFF_ROLES as $r): ?><option value="<?= $r ?>" <?= $r === $u['role'] ? 'selected' : '' ?>><?= e(ROLES[$r]) ?></option><?php endforeach; ?></select>
+                <button class="btn tiny" name="action" value="role" data-confirm="เปลี่ยนสิทธิ์ของบัญชีนี้? กรรมการทุนเห็นข้อมูลครอบครัวของผู้สมัครทุน และผู้ดูแลเห็นข้อมูลทั้งหมด">เปลี่ยนสิทธิ์</button></form>
+            <?php endif; endif; ?></td>
+          <td><span class="nowrap badge <?= ['active' => 'ok', 'pending' => 'warn', 'disabled' => 'bad'][$u['status']] ?>"><?= ['active' => 'ใช้งาน', 'pending' => 'รออนุมัติ', 'disabled' => 'ระงับ'][$u['status']] ?></span></td>
           <td><form method="post" class="row end"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
             <?php if ($u['role'] === 'student'): ?><a class="btn tiny" href="<?= url('portfolio', ['id' => $u['id']]) ?>">แฟ้ม</a><?php endif; ?>
             <?php if ((int)$u['id'] !== (int)current_user()['id']): ?>

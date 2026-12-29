@@ -21,6 +21,7 @@ function nav_items(?array $u): array
             'หน้าหลัก' => $home,
             'ทุนการศึกษา' => ['reviews' => ['พิจารณาใบสมัคร', 'clipboard'], 'manage_scholarships' => ['รายการทุน', 'award']],
         ],
+        'staff' => ['หน้าหลัก' => $home],
         'admin' => [
             'หน้าหลัก' => $home,
             'ข้อมูลและผู้ใช้' => ['users' => ['ผู้ใช้งาน', 'users'], 'students' => ['แฟ้มนักศึกษา', 'folder'], 'export' => ['ส่งออก V-COP', 'export']],
@@ -53,6 +54,7 @@ function render_layout(string $title, string $content, array $opt = []): void
 <html lang="th">
 <head>
 <meta charset="utf-8">
+<?php if (isset($opt['base'])): ?><base href="<?= e($opt['base']) ?>"><?php endif; ?>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf" content="<?= e(csrf_token()) ?>">
 <title><?= e($title) ?> · VCAP</title>

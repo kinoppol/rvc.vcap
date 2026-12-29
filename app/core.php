@@ -137,7 +137,7 @@ function decrypt_secret(?string $enc): string
 }
 
 /* ---------- ผู้ใช้ ---------- */
-const ROLES = ['student' => 'นักเรียน/นักศึกษา', 'company' => 'สถานประกอบการ', 'committee' => 'กรรมการทุนการศึกษา', 'admin' => 'ผู้ดูแลระบบ'];
+const ROLES = ['student' => 'นักเรียน/นักศึกษา', 'company' => 'สถานประกอบการ', 'committee' => 'กรรมการทุนการศึกษา', 'staff' => 'ครูและบุคลากร', 'admin' => 'ผู้ดูแลระบบ'];
 
 function current_user(bool $refresh = false): ?array
 {

@@ -107,6 +107,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'SELF_UPDATE' => (bool)config('SELF_UPDATE', true),
             'GIT_BIN' => (string)config('GIT_BIN', 'git'),
         ];
+        foreach (array_keys(OA_DEFAULTS) as $k) {
+            if (config($k) !== null) $cfg[$k] = config($k); // คงค่าเชื่อมต่อ RVC-ONE เดิม
+        }
         if (file_put_contents(ROOT_DIR . '/config.php', "<?php\n// สร้างโดย install.php — ห้ามเผยแพร่ไฟล์นี้\nreturn " . var_export($cfg, true) . ";\n", LOCK_EX) === false) {
             throw new RuntimeException('เขียน config.php ไม่ได้');
         }

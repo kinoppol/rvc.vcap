@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+function start_user_session(array $u, bool $sso = false): void
+{
+    session_regenerate_id(true);
+    $_SESSION = ['uid' => (int)$u['id']] + ($sso ? ['sso' => true] : []);
+    q('UPDATE users SET last_login_at=NOW() WHERE id=?', [$u['id']]);
+    current_user(true);
+    audit('login', $sso ? 'RVC-ONE' : '');
+}
+
 function page_login(): void
 {
     if (current_user()) redirect(url());
@@ -18,12 +27,8 @@ function page_login(): void
                 flash($u['status'] === 'pending' ? 'บัญชีนี้รอผู้ดูแลอนุมัติ' : 'บัญชีนี้ถูกระงับการใช้งาน', 'warn');
                 redirect(url('login'));
             }
-            session_regenerate_id(true);
-            $_SESSION = ['uid' => (int)$u['id']];
-            q('UPDATE users SET last_login_at=NOW() WHERE id=?', [$u['id']]);
+            start_user_session($u);
             q('DELETE FROM login_attempts WHERE username=? OR created_at < NOW() - INTERVAL 1 DAY', [$name]);
-            current_user(true);
-            audit('login');
             redirect(url());
         }
         insert('login_attempts', ['username' => $name, 'ip' => $ip]);
@@ -33,6 +38,10 @@ function page_login(): void
     page('เข้าสู่ระบบ', function () { ?>
       <div class="card auth">
         <h1>เข้าสู่ระบบ</h1>
+        <?php if (oa_enabled()): ?>
+          <a class="btn primary block" href="auth/login.php">ลงชื่อเข้าใช้ผ่านระบบ RVC-ONE</a>
+          <p class="muted center">หรือใช้บัญชีของ VCAP</p>
+        <?php endif; ?>
         <form method="post" class="form">
           <?= csrf_field() ?>
           <label>ชื่อผู้ใช้ (นักศึกษาใช้รหัสประจำตัว)<input name="username" required autofocus autocomplete="username"></label>
@@ -126,6 +135,10 @@ function page_logout(): void
 function page_password(): void
 {
     $u = current_user();
+    if ($u['password_hash'] === OA_NO_PASSWORD) {
+        flash('บัญชีนี้เข้าสู่ระบบผ่าน RVC-ONE กรุณาเปลี่ยนรหัสผ่านที่ RVC-ONE', 'warn');
+        redirect(url());
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $new = (string)($_POST['new'] ?? '');
         if (!password_verify((string)($_POST['current'] ?? ''), $u['password_hash'])) flash('รหัสผ่านเดิมไม่ถูกต้อง', 'bad');
