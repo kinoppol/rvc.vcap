@@ -145,8 +145,8 @@ function page_section(): void
         if ($edit) modal('m-item', 'แก้ไขรายการ', fn() => section_form($sec, $edit), true);
         dt_table($d, [['รายการ', 'title'], ['รายละเอียด'], ['หลักฐาน'], ['']], function (array $i) use ($k, $sec, $title) {
             $values = [];
-            foreach ($sec['fields'] as $name => [, $type]) if ($name !== $title && (string)$i[$name] !== '') $values[] = $type === 'date' ? thai_date($i[$name]) : (string)$i[$name]; ?>
-          <td><b><?= e($i[$title]) ?></b></td><td class="muted"><?= e(implode(' · ', $values)) ?></td>
+            foreach ($sec['fields'] as $name => [, $type]) if ($name !== $title && (string)($i[$name] ?? '') !== '') $values[] = match ($type) { 'date' => e(thai_date($i[$name])), 'url' => link_html($i[$name]), default => e($i[$name]) }; ?>
+          <td><b><?= e($i[$title]) ?></b></td><td class="muted"><?= implode(' · ', $values) ?></td>
           <td class="nowrap"><?php if ($i['attachment']): ?><a target="_blank" href="<?= url('file', ['f' => $i['attachment']]) ?>"><?= icon('paperclip') ?> ดูหลักฐาน</a><?php else: ?><span class="muted">-</span><?php endif; ?>
             <?= $i['verified_at'] ? '<br><span class="verified">✔ ตรวจสอบแล้ว</span>' : '' ?></td>
           <td><div class="row end"><a class="btn small" href="<?= url('section', ['s' => $k, 'edit' => $i['id']]) ?>">แก้ไข</a>
@@ -169,6 +169,7 @@ function section_form(array $sec, ?array $edit): void
           <?php elseif ($type === 'textarea'): ?><textarea name="<?= $name ?>" rows="3"><?= $v ?></textarea>
           <?php else: ?><input name="<?= $name ?>" value="<?= $v ?>" <?= $req ?> type="<?= ['date' => 'date', 'year' => 'number', 'number' => 'number', 'gpa' => 'number', 'url' => 'url'][$type] ?? 'text' ?>" <?= $type === 'gpa' ? 'step="0.01" min="0" max="4"' : ($type === 'year' ? 'min="2480" max="2700"' : '') ?>>
           <?php endif; ?>
+          <?php if (!empty($f[4])): ?><small class="muted"><?= e($f[4]) ?></small><?php endif; ?>
         </label>
       <?php endforeach; ?>
       <label class="full">ไฟล์หลักฐาน (รูปหรือ PDF ไม่เกิน 5 MB) <?= !empty($edit['attachment']) ? '— มีไฟล์แล้ว เลือกใหม่เพื่อแทนที่' : '' ?><input type="file" name="attachment" accept="image/*,application/pdf"></label>

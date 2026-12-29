@@ -82,6 +82,22 @@ function share_button(array $p, string $class = 'btn'): void
     <?php });
 }
 
+/** วิดีโอและลิงก์ที่แนบกับผลงาน วิดีโอโหลดจากเว็บต้นทางเมื่อกดเล่นเท่านั้น (ยกเว้นภาพปก) */
+function work_links(array $i): void
+{
+    $links = array_filter(['video_link' => (string)($i['video_link'] ?? ''), 'file_link' => (string)($i['file_link'] ?? ''), 'link' => (string)$i['link']],
+        fn($u) => (bool)preg_match('~^https?://~i', $u));
+    $video = $links['video_link'] ?? $links['link'] ?? '';
+    $embed = $video !== '' ? video_embed($video) : null;
+    // ไฟล์ Drive ในช่องเว็บไซต์อาจไม่ใช่วิดีโอ จึงแสดงเป็นลิงก์ธรรมดา
+    if ($embed && ($embed[1] !== '' || isset($links['video_link']))): ?>
+      <a class="video no-print" data-video="<?= e($embed[0]) ?>" href="<?= e($video) ?>" target="_blank" rel="noopener noreferrer nofollow" aria-label="<?= e('เล่นวิดีโอ ' . $i['title']) ?>"><?php if ($embed[1] !== ''): ?><img src="<?= e($embed[1]) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?><span class="play" aria-hidden="true"></span></a>
+    <?php endif;
+    foreach ($links as $k => $u): ?>
+      <p class="link"><?= icon(['video_link' => 'eye', 'file_link' => 'paperclip', 'link' => 'globe'][$k]) ?> <?= link_html($u, ['video_link' => 'ดูวิดีโอที่', 'file_link' => 'เปิดไฟล์ที่', 'link' => ''][$k]) ?><span class="print-url"><?= e($u) ?></span></p>
+    <?php endforeach;
+}
+
 /** แสดงแฟ้มผลงาน $opt: contact, files, theme, qr (URL), admin */
 function render_portfolio(array $p, array $opt): void
 {
@@ -150,7 +166,7 @@ function render_portfolio(array $p, array $opt): void
           <?php foreach ($data['works'] as $i): ?>
             <div class="work"><h3><?= e($i['title']) ?> <?= $badge($i) ?></h3><p class="meta"><?= $sub($i['kind'], (string)$i['year']) ?></p>
               <?php if ($i['description']): ?><p><?= nl2br(e($i['description'])) ?></p><?php endif; ?>
-              <?php if (preg_match('~^https?://~i', $i['link'])): ?><p class="link"><a href="<?= e($i['link']) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e($i['link']) ?></a></p><?php endif; ?>
+              <?php work_links($i); ?>
               <?= $tools('works', $i) ?></div>
           <?php endforeach; ?>
         </div></section>

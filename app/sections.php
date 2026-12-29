@@ -42,7 +42,9 @@ function sections(): array
             'kind' => ['ประเภท', 'select', ['โครงงาน / สิ่งประดิษฐ์', 'วิจัย', 'งานออกแบบ', 'ซอฟต์แวร์', 'การแข่งขันทักษะ', 'อื่น ๆ']],
             'year' => ['ปี (พ.ศ.)', 'year'],
             'description' => ['รายละเอียด', 'textarea'],
-            'link' => ['ลิงก์ผลงาน (https://)', 'url'],
+            'file_link' => ['ลิงก์ไฟล์ เช่น Google Drive', 'url', null, false, 'https://drive.google.com/... ตั้งแชร์เป็น "ทุกคนที่มีลิงก์" ผู้อื่นจึงเปิดได้'],
+            'video_link' => ['ลิงก์วิดีโอ เช่น YouTube', 'url', null, false, 'https://youtu.be/... เล่นในแฟ้มได้ทันที รองรับวิดีโอใน Google Drive ด้วย'],
+            'link' => ['ลิงก์เว็บไซต์ผลงาน', 'url'],
         ]],
         'skills' => ['label' => 'ทักษะ', 'icon' => 'zap', 'order' => 'category, id', 'fields' => [
             'category' => ['หมวดทักษะ', 'select', ['ทักษะตามสายอาชีพ', 'ทักษะเสริม', 'ทักษะดิจิทัล'], true],
@@ -57,6 +59,31 @@ function sections(): array
             'writing' => ['เขียน', 'select', SKILL_RATINGS],
         ]],
     ];
+}
+
+/** ชื่อบริการของลิงก์ที่แนบ ใช้แสดงแทน URL ยาว ๆ */
+function link_name(string $url): string
+{
+    $host = preg_replace('/^(www|m)\./', '', strtolower((string)parse_url($url, PHP_URL_HOST)));
+    return ['drive.google.com' => 'Google Drive', 'docs.google.com' => 'Google Docs', 'youtube.com' => 'YouTube', 'youtu.be' => 'YouTube',
+        'vimeo.com' => 'Vimeo', 'facebook.com' => 'Facebook', 'fb.watch' => 'Facebook', 'tiktok.com' => 'TikTok', 'github.com' => 'GitHub'][$host] ?? $host;
+}
+
+/** ข้อมูลสำหรับเล่นวิดีโอในหน้า คืน [URL ที่ฝังได้, URL ภาพปก] หรือ null ถ้าต้องเปิดที่เว็บต้นทาง */
+function video_embed(string $url): ?array
+{
+    if (preg_match('~^https?://(?:(?:www\.|m\.|music\.)?youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})(?![\w-])~i', $url, $m)) {
+        return ["https://www.youtube-nocookie.com/embed/{$m[1]}?autoplay=1&rel=0", "https://i.ytimg.com/vi/{$m[1]}/hqdefault.jpg"];
+    }
+    if (preg_match('~^https?://drive\.google\.com/(?:file/(?:u/\d+/)?d/|open\?(?:[^#\s]*&)?id=)([\w-]{10,})~i', $url, $m)) {
+        return ["https://drive.google.com/file/d/{$m[1]}/preview", ''];
+    }
+    return null;
+}
+
+function link_html(string $url, string $label = ''): string
+{
+    return '<a href="' . e($url) . '" target="_blank" rel="noopener noreferrer nofollow">' . e(trim($label . ' ' . link_name($url))) . '</a>';
 }
 
 /** ตรวจและแปลงค่าตามชนิดช่อง คืน [data, errors] */
@@ -80,7 +107,7 @@ function section_validate(string $key, array $in, bool $partial = false): array
             'number' => ctype_digit($v) && $v <= 60000,
             'gpa' => is_numeric($v) && $v >= 0 && $v <= 4,
             'select' => in_array($v, $f[2], true),
-            'url' => (bool)preg_match('~^https?://[^\s]+$~i', $v),
+            'url' => (bool)preg_match('~^https?://[^\s]+$~i', $v) && mb_strlen($v) <= 500,
             default => true,
         };
         if (!$ok) $errors[] = "ค่าของ$label ไม่ถูกต้อง";

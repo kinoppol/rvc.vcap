@@ -23,6 +23,21 @@
     }
   });
 
+  /* ---------- เล่นวิดีโอในแฟ้มผลงาน (กดพร้อม Ctrl/⌘ ยังเปิดแท็บใหม่ได้) ---------- */
+  document.addEventListener('click', e => {
+    const v = e.target.closest('[data-video]');
+    if (!v || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const f = document.createElement('iframe');
+    f.className = 'video no-print';
+    f.title = v.getAttribute('aria-label');
+    f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    f.allowFullscreen = true;
+    f.referrerPolicy = 'strict-origin-when-cross-origin'; // YouTube ไม่ยอมเล่นถ้าไม่ได้รับ origin
+    f.src = v.dataset.video;
+    v.replaceWith(f);
+  });
+
   const role = document.querySelector('[data-role-select]');
   if (role) {
     const org = document.querySelector('[data-org]');
