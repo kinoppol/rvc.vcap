@@ -114,7 +114,7 @@ function page_users(): void
       <h1>ผู้ใช้งาน</h1>
       <?php $last = json_decode(setting('oa_sync_last'), true); ?>
       <div class="card"><h2>ซิงค์รายชื่อจาก RVC-ONE</h2>
-        <?php if (!oa_enabled()): ?><div class="alert warn">ยังไม่ได้ตั้งค่า OA_CLIENT_SECRET (ดู README)</div>
+        <?php if (!oa_enabled()): ?><div class="alert warn">ยังไม่ได้บันทึก client secret <a href="<?= url('oa_settings') ?>">ตั้งค่าการเชื่อมต่อ RVC-ONE</a></div>
         <?php else: ?>
           <p class="muted"><?= $last ? 'ล่าสุด ' . e(thai_date($last['at'], true)) . ' — ' . e($last['summary']) : 'ยังไม่เคยซิงค์' ?></p>
           <form method="post" class="row" data-busy="กำลังซิงค์จาก RVC-ONE อาจใช้เวลาหลายนาที"><?= csrf_field() ?><input type="hidden" name="action" value="oa_sync">

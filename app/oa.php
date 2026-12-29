@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /* ---------- RVC-ONE: เข้าสู่ระบบ (SSO) และซิงค์รายชื่อผู้ใช้ ----------
  * ค่าทั้งหมดอยู่ที่นี่ที่เดียว แก้ทับได้ด้วย environment variable หรือ config.php (ชื่อคีย์เดียวกัน)
- * OA_CLIENT_SECRET ไม่มีค่าเริ่มต้น ห้ามใส่ในไฟล์นี้ */
+ * OA_CLIENT_SECRET ไม่มีค่าเริ่มต้น ห้ามใส่ในไฟล์นี้ ตั้งได้ที่เมนู "เชื่อมต่อ RVC-ONE" (เก็บแบบเข้ารหัสในตาราง settings) */
 const OA_DEFAULTS = [
     'OA_AUTHORIZE_URL' => 'https://workspace.rvc.ac.th/oa/index.php',
     'OA_VERIFY_URL' => 'https://workspace.rvc.ac.th/oa/api/verify_token.php',
@@ -31,19 +31,32 @@ function oa_config(string $key): string
     return $env !== false && $env !== '' ? $env : (string)config($key, OA_DEFAULTS[$key]);
 }
 
-function oa_enabled(): bool { return oa_config('OA_CLIENT_SECRET') !== ''; }
+/** secret จาก env/config.php มาก่อนค่าที่บันทึกผ่านหน้าเว็บ */
+function oa_secret(): string { return oa_config('OA_CLIENT_SECRET') ?: decrypt_secret(setting('oa_client_secret_enc')); }
+
+function oa_enabled(): bool { return oa_secret() !== ''; }
+
+/** ตรวจ client_id + secret ด้วยโทเคนปลอม: ถ้า secret ถูก RVC-ONE จะปฏิเสธที่ตัวโทเคนแทน invalid_client */
+function oa_check_secret(#[SensitiveParameter] string $secret): void
+{
+    [$status, $json] = oa_request(oa_config('OA_VERIFY_URL'), ['token_id' => '1_1', 'token_key' => str_repeat('0', 64)], true, 20, $secret);
+    $error = is_string($json['error'] ?? null) ? $json['error'] : '';
+    if ($error === 'invalid_client') throw new OaException('invalid_client', 'RVC-ONE ไม่รับ client secret นี้ หรือแอปถูกปิดใช้งาน', $status);
+    if (($json['valid'] ?? null) !== false || !in_array($status, [400, 401], true)) throw new OaException('bad_response', "RVC-ONE ตอบกลับผิดรูปแบบ (HTTP $status)", $status);
+}
 
 /** เรียก API ฝั่ง server ด้วย HTTP Basic คืน [HTTP status, JSON] */
-function oa_request(string $url, #[SensitiveParameter] array $params, bool $post, int $timeout): array
+function oa_request(string $url, #[SensitiveParameter] array $params, bool $post, int $timeout, #[SensitiveParameter] ?string $secret = null): array
 {
-    if (!oa_enabled()) throw new OaException('not_configured', 'ยังไม่ได้ตั้งค่า OA_CLIENT_SECRET');
+    $secret ??= oa_secret();
+    if ($secret === '') throw new OaException('not_configured', 'ยังไม่ได้ตั้งค่า OA_CLIENT_SECRET');
     $local = in_array(parse_url($url, PHP_URL_HOST), ['localhost', '127.0.0.1'], true);
     if (!$post && $params) $url .= '?' . http_build_query($params);
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => $timeout, CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_PROTOCOLS => $local ? CURLPROTO_HTTP | CURLPROTO_HTTPS : CURLPROTO_HTTPS, // ไม่ส่ง secret ผ่าน http
-        CURLOPT_HTTPAUTH => CURLAUTH_BASIC, CURLOPT_USERPWD => oa_config('OA_CLIENT_ID') . ':' . oa_config('OA_CLIENT_SECRET'),
+        CURLOPT_HTTPAUTH => CURLAUTH_BASIC, CURLOPT_USERPWD => oa_config('OA_CLIENT_ID') . ':' . $secret,
         CURLOPT_HTTPHEADER => ['Accept: application/json'],
     ]);
     if ($post) curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($params));

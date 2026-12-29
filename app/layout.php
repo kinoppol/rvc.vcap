@@ -26,7 +26,7 @@ function nav_items(?array $u): array
             'หน้าหลัก' => $home,
             'ข้อมูลและผู้ใช้' => ['users' => ['ผู้ใช้งาน', 'users'], 'students' => ['แฟ้มนักศึกษา', 'folder'], 'export' => ['ส่งออก V-COP', 'export']],
             'ทุนการศึกษา' => ['reviews' => ['พิจารณาใบสมัคร', 'clipboard'], 'manage_scholarships' => ['รายการทุน', 'award']],
-            'ระบบ' => ['ai_settings' => ['ผู้ช่วย AI', 'sparkles'], 'settings' => ['ตั้งค่า', 'settings'], 'migrations' => ['Migrations', 'database'],
+            'ระบบ' => ['ai_settings' => ['ผู้ช่วย AI', 'sparkles'], 'settings' => ['ตั้งค่า', 'settings'], 'oa_settings' => ['เชื่อมต่อ RVC-ONE', 'key'], 'migrations' => ['Migrations', 'database'],
                 'update' => ['อัปเดตระบบ', 'refresh'], 'audit' => ['บันทึกการใช้งาน', 'log']],
         ],
     };

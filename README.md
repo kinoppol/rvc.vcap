@@ -19,11 +19,9 @@
 
 ## เชื่อมต่อ RVC-ONE (SSO และซิงค์ผู้ใช้)
 1. เมนู **Migrations** รัน `002_rvc_one`
-2. ใส่ secret ใน `config.php` (หรือ environment variable ชื่อเดียวกัน) ห้าม commit
+2. เมนู **เชื่อมต่อ RVC-ONE** วาง client secret แล้วบันทึก (เข้ารหัสด้วย `APP_KEY` ถ้า `APP_KEY` เปลี่ยนต้องบันทึกใหม่)
+   หรือตั้ง `OA_CLIENT_SECRET` ใน environment variable หรือ `config.php` ซึ่งจะถูกใช้ก่อนค่าจากหน้าเว็บ ห้าม commit
 
-   ```php
-   'OA_CLIENT_SECRET' => '...',
-   ```
    ค่าอื่น (endpoint, client_id, redirect_uri) อยู่ที่ `OA_DEFAULTS` ใน `app/oa.php` แก้ทับด้วยคีย์เดียวกันใน `config.php` ได้
 3. ที่ RVC-ONE กรอก "URL เริ่ม SSO ของแอป" เป็น `https://vcap.rvc.ac.th/web/auth/login.php`
    ส่วน callback คือ `https://vcap.rvc.ac.th/web/auth/callback.php` ระบบจึงต้องติดตั้งไว้ที่ `/web/`

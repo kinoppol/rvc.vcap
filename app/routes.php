@@ -22,6 +22,7 @@ function dispatch(string $p): void
         'reviews' => ['committee', 'page_reviews', ['committee', 'admin']],
         'manage_scholarships' => ['committee', 'page_manage_scholarships', ['committee', 'admin']],
         'users' => ['admin', 'page_users', ['admin']], 'settings' => ['admin', 'page_settings', ['admin']],
+        'oa_settings' => ['oa', 'page_oa_settings', ['admin']],
         'export' => ['admin', 'page_export', ['admin']], 'audit' => ['admin', 'page_audit', ['admin']],
         'verify' => ['admin', 'page_verify', ['admin']],
         'migrations' => ['system', 'page_migrations', ['admin']], 'update' => ['system', 'page_update', ['admin']],
