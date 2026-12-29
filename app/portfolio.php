@@ -65,6 +65,23 @@ function portfolio_access(?array $viewer, array $p): array
     return $none;
 }
 
+/** ปุ่มและหน้าต่างแชร์ลิงก์สาธารณะ เรียกเฉพาะเมื่อผู้ชมเป็นเจ้าของหรือผู้ดูแล */
+function share_button(array $p, string $class = 'btn'): void
+{
+    $id = 'm-share-' . (int)$p['user_id'];
+    modal_button($id, 'แชร์', 'share', $class);
+    modal($id, 'แชร์ e-Portfolio: ' . $p['name_th'], function () use ($p) {
+        if (!$p['share_enabled']): ?>
+          <div class="alert warn">เจ้าของแฟ้มยังไม่เปิดลิงก์สาธารณะ จึงยังส่งต่อไม่ได้ ให้เจ้าของแฟ้มเปิดที่เมนู <b>การเปิดเผยข้อมูล</b> › เปิดลิงก์ / QR-Code</div>
+        <?php return; endif;
+        $link = base_url() . url('view', ['t' => $p['share_token']]); ?>
+      <div class="share-box"><div data-qr="<?= e($link) ?>" class="qr-box"></div>
+        <div class="grow form"><label>ลิงก์ e-Portfolio<input readonly value="<?= e($link) ?>" data-select></label>
+          <div class="row wrap"><button type="button" class="btn primary" data-copy="<?= e($link) ?>">คัดลอกลิงก์</button><a class="btn" target="_blank" rel="noopener" href="<?= e($link) ?>">เปิดลิงก์</a></div>
+          <p class="muted">ผู้ที่มีลิงก์หรือสแกน QR ดูแฟ้มได้โดยไม่ต้องเข้าสู่ระบบ</p></div></div>
+    <?php });
+}
+
 /** แสดงแฟ้มผลงาน $opt: contact, files, theme, qr (URL), admin */
 function render_portfolio(array $p, array $opt): void
 {

@@ -39,10 +39,13 @@ function page_oa_settings(): void
         <p class="muted">คัดลอกจาก RVC-ONE หน้าแก้ไขแอป แท็บ «การเชื่อมต่อ SSO» ใช้กับทั้งการเข้าสู่ระบบและการซิงค์ผู้ใช้</p>
         <?php if ($fixed): ?><div class="alert warn">ใช้ค่าจาก config.php หรือ environment variable อยู่ ต้องแก้ที่นั่น</div>
         <?php else: ?>
+          <?php modal_button('m-secret', $ready ? 'เปลี่ยน secret' : 'บันทึก secret', 'key', 'btn primary');
+          modal('m-secret', 'Client secret ของ RVC-ONE', function () use ($ready) { ?>
           <form method="post" class="form" autocomplete="off" data-busy="กำลังตรวจสอบกับ RVC-ONE"><?= csrf_field() ?><input type="hidden" name="action" value="save">
             <label><?= $ready ? 'secret ใหม่ (แทนที่ค่าเดิม)' : 'Client secret' ?><input type="password" name="client_secret" required minlength="8" maxlength="300" autocomplete="new-password" spellcheck="false"></label>
             <p class="muted">ระบบตรวจกับ RVC-ONE ก่อนบันทึก เก็บแบบเข้ารหัส และไม่แสดงค่านี้อีก</p>
             <div class="row"><button class="btn primary">ตรวจสอบและบันทึก</button></div></form>
+          <?php }); ?>
         <?php endif; ?>
         <?php if ($ready): ?><div class="row" style="margin-top:12px">
           <form method="post" data-busy="กำลังทดสอบการเชื่อมต่อ"><?= csrf_field() ?><input type="hidden" name="action" value="test"><button class="btn">ทดสอบการเชื่อมต่อ</button></form>

@@ -99,64 +99,75 @@ function page_users(): void
             flash("นำเข้าสำเร็จ $ok คน");
             foreach (array_slice($skip, 0, 10) as $m) flash($m, 'warn');
         }
-        redirect(url('users'));
+        redirect(list_url('users'));
     }
-    $role = (string)($_GET['role'] ?? '');
-    $status = (string)($_GET['status'] ?? '');
-    $kw = trim((string)($_GET['q'] ?? ''));
-    $where = ['1=1'];
-    $params = [];
-    if (isset(ROLES[$role])) { $where[] = 'role=?'; $params[] = $role; }
-    if (in_array($status, ['pending', 'active', 'disabled'], true)) { $where[] = 'status=?'; $params[] = $status; }
-    if ($kw !== '') { $where[] = '(username LIKE ? OR display_name LIKE ? OR org_name LIKE ?)'; $like = "%$kw%"; array_push($params, $like, $like, $like); }
-    $list = rows('SELECT * FROM users WHERE ' . implode(' AND ', $where) . " ORDER BY status='pending' DESC, id DESC LIMIT 200", $params);
-    page('ผู้ใช้งาน', function () use ($list, $role, $status, $kw) { ?>
-      <h1>ผู้ใช้งาน</h1>
-      <?php $last = json_decode(setting('oa_sync_last'), true); ?>
-      <div class="card"><h2>ซิงค์รายชื่อจาก RVC-ONE</h2>
-        <?php if (!oa_enabled()): ?><div class="alert warn">ยังไม่ได้บันทึก client secret <a href="<?= url('oa_settings') ?>">ตั้งค่าการเชื่อมต่อ RVC-ONE</a></div>
-        <?php else: ?>
-          <p class="muted"><?= $last ? 'ล่าสุด ' . e(thai_date($last['at'], true)) . ' — ' . e($last['summary']) : 'ยังไม่เคยซิงค์' ?></p>
-          <form method="post" class="row" data-busy="กำลังซิงค์จาก RVC-ONE อาจใช้เวลาหลายนาที"><?= csrf_field() ?><input type="hidden" name="action" value="oa_sync">
-            <button class="btn primary" name="mode" value="changes">ซิงค์รายการที่เปลี่ยน</button><button class="btn" name="mode" value="full">ซิงค์ทั้งหมดใหม่</button></form>
-        <?php endif; ?></div>
-      <div class="grid2">
-        <form method="post" class="card form"><h2>เพิ่มบัญชี</h2><?= csrf_field() ?><input type="hidden" name="action" value="create">
-          <div class="grid2">
-            <label>ประเภท<select name="role"><?php foreach (ROLES as $k => $l): ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?></select></label>
-            <label>ชื่อผู้ใช้<input name="username" required></label>
-            <label>ชื่อ-นามสกุล<input name="display_name" required></label>
-            <label>รหัสผ่านเริ่มต้น<input name="password" required minlength="8"></label>
-          </div><label>หน่วยงาน<input name="org_name"></label><div class="row"><button class="btn primary">สร้างบัญชี</button></div></form>
-        <form method="post" enctype="multipart/form-data" class="card form"><h2>นำเข้านักศึกษาจาก CSV</h2><?= csrf_field() ?><input type="hidden" name="action" value="import">
-          <p class="muted">คอลัมน์: รหัสนักศึกษา, ชื่อ-นามสกุล, รหัสผ่านเริ่มต้น (8 ตัวขึ้นไป), สถานศึกษา, ระดับ, สาขาวิชา<br>บันทึกไฟล์เป็น CSV UTF-8 ผู้ใช้ต้องเปลี่ยนรหัสผ่านเมื่อเข้าครั้งแรก</p>
-          <input type="file" name="csv" accept=".csv" required><div class="row"><button class="btn">นำเข้า</button></div></form>
-      </div>
-      <form class="card row wrap"><input type="hidden" name="p" value="users">
-        <input class="grow" name="q" value="<?= e($kw) ?>" placeholder="ค้นหาชื่อผู้ใช้ / ชื่อ / หน่วยงาน">
-        <select name="role"><option value="">ทุกประเภท</option><?php foreach (ROLES as $k => $l): ?><option value="<?= $k ?>" <?= $k === $role ? 'selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select>
-        <select name="status"><option value="">ทุกสถานะ</option><?php foreach (['pending' => 'รออนุมัติ', 'active' => 'ใช้งาน', 'disabled' => 'ระงับ'] as $k => $l): ?><option value="<?= $k ?>" <?= $k === $status ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select>
-        <button class="btn">กรอง</button></form>
-      <div class="card scroll"><table class="table"><tr><th>ชื่อผู้ใช้</th><th>ชื่อ</th><th>ประเภท</th><th>สถานะ</th><th></th></tr>
-        <?php foreach ($list as $u): ?><tr>
+    $roleSelect = function (string $selected = '', array $only = []) {
+        echo '<select name="role">';
+        foreach ($only ?: array_keys(ROLES) as $k) echo '<option value="' . $k . '"' . ($k === $selected ? ' selected' : '') . '>' . e(ROLES[$k]) . '</option>';
+        echo '</select>';
+    };
+    $statuses = ['active' => 'ใช้งาน', 'pending' => 'รออนุมัติ', 'disabled' => 'ระงับ'];
+    $d = dt_load(['page' => 'users', 'select' => 'u.*', 'from' => 'users u', 'order' => "u.status='pending' DESC, u.id DESC",
+        'search' => ['u.username', 'u.display_name', 'u.org_name', 'u.email', 'u.phone'], 'placeholder' => 'ค้นหาชื่อผู้ใช้ ชื่อ หน่วยงาน อีเมล หรือโทรศัพท์',
+        'filters' => ['role' => ['ทุกประเภท', ROLES, 'u.role=?'], 'status' => ['ทุกสถานะ', $statuses, 'u.status=?'],
+            'source' => ['ทุกแหล่งบัญชี', ['oa' => 'RVC-ONE', 'local' => 'เฉพาะ VCAP'], ['oa' => 'u.oa_user_id IS NOT NULL', 'local' => 'u.oa_user_id IS NULL']]],
+        'sort' => ['username' => 'u.username', 'name' => 'u.display_name', 'role' => 'u.role', 'status' => 'u.status', 'login' => 'u.last_login_at']]);
+    page('ผู้ใช้งาน', function () use ($d, $roleSelect, $statuses) {
+        $me = (int)current_user()['id'];
+        page_head('ผู้ใช้งาน', function () {
+            modal_button('m-sync', 'ซิงค์ RVC-ONE', 'refresh');
+            modal_button('m-import', 'นำเข้า CSV', 'inbox');
+            modal_button('m-create', 'เพิ่มบัญชี', 'plus', 'btn primary');
+        });
+        modal('m-create', 'เพิ่มบัญชี', function () use ($roleSelect) { ?>
+          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="create">
+            <div class="grid2">
+              <label>ประเภท<?php $roleSelect(); ?></label>
+              <label>ชื่อผู้ใช้<input name="username" required></label>
+              <label>ชื่อ-นามสกุล<input name="display_name" required></label>
+              <label>รหัสผ่านเริ่มต้น<input name="password" required minlength="8"></label>
+            </div><label>หน่วยงาน<input name="org_name"></label><div class="row end"><button class="btn primary">สร้างบัญชี</button></div></form>
+        <?php });
+        modal('m-import', 'นำเข้านักศึกษาจาก CSV', function () { ?>
+          <form method="post" enctype="multipart/form-data" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="import">
+            <p class="muted">คอลัมน์: รหัสนักศึกษา, ชื่อ-นามสกุล, รหัสผ่านเริ่มต้น (8 ตัวขึ้นไป), สถานศึกษา, ระดับ, สาขาวิชา<br>บันทึกไฟล์เป็น CSV UTF-8 ผู้ใช้ต้องเปลี่ยนรหัสผ่านเมื่อเข้าครั้งแรก</p>
+            <input type="file" name="csv" accept=".csv" required><div class="row end"><button class="btn primary">นำเข้า</button></div></form>
+        <?php });
+        modal('m-sync', 'ซิงค์รายชื่อจาก RVC-ONE', function () {
+            $last = json_decode(setting('oa_sync_last'), true);
+            if (!oa_enabled()): ?><div class="alert warn">ยังไม่ได้บันทึก client secret <a href="<?= url('oa_settings') ?>">ตั้งค่าการเชื่อมต่อ RVC-ONE</a></div>
+            <?php else: ?>
+              <p class="muted"><?= $last ? 'ล่าสุด ' . e(thai_date($last['at'], true)) . ' — ' . e($last['summary']) : 'ยังไม่เคยซิงค์' ?></p>
+              <form method="post" class="row wrap end" data-busy="กำลังซิงค์จาก RVC-ONE อาจใช้เวลาหลายนาที"><?= csrf_field() ?><input type="hidden" name="action" value="oa_sync">
+                <button class="btn" name="mode" value="full">ซิงค์ทั้งหมดใหม่</button><button class="btn primary" name="mode" value="changes">ซิงค์รายการที่เปลี่ยน</button></form>
+            <?php endif;
+        });
+        dt_table($d, [['ชื่อผู้ใช้', 'username'], ['ชื่อ', 'name'], ['ประเภท', 'role'], ['สถานะ', 'status'], ['เข้าใช้ล่าสุด', 'login'], ['']], function (array $u) use ($me, $roleSelect, $statuses) {
+            $id = (int)$u['id']; ?>
           <td><?= e($u['username']) ?></td>
           <td><?= e($u['display_name']) ?><br><small class="muted"><?= e(implode(' · ', array_filter([$u['org_name'], $u['org_detail'], $u['phone'], $u['email']]))) ?></small></td>
-          <td><?= e(ROLES[$u['role']]) ?><?php if (!empty($u['oa_user_id'])): ?><br><small class="muted">RVC-ONE</small>
-            <?php if (in_array($u['role'], STAFF_ROLES, true) && (int)$u['id'] !== (int)current_user()['id']): ?>
-              <form method="post" class="row wrap"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
-                <select name="role" aria-label="สิทธิ์" style="min-width:190px"><?php foreach (STAFF_ROLES as $r): ?><option value="<?= $r ?>" <?= $r === $u['role'] ? 'selected' : '' ?>><?= e(ROLES[$r]) ?></option><?php endforeach; ?></select>
-                <button class="btn tiny" name="action" value="role" data-confirm="เปลี่ยนสิทธิ์ของบัญชีนี้? กรรมการทุนเห็นข้อมูลครอบครัวของผู้สมัครทุน และผู้ดูแลเห็นข้อมูลทั้งหมด">เปลี่ยนสิทธิ์</button></form>
-            <?php endif; endif; ?></td>
-          <td><span class="nowrap badge <?= ['active' => 'ok', 'pending' => 'warn', 'disabled' => 'bad'][$u['status']] ?>"><?= ['active' => 'ใช้งาน', 'pending' => 'รออนุมัติ', 'disabled' => 'ระงับ'][$u['status']] ?></span></td>
-          <td><form method="post" class="row end"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
-            <?php if ($u['role'] === 'student'): ?><a class="btn tiny" href="<?= url('portfolio', ['id' => $u['id']]) ?>">แฟ้ม</a><?php endif; ?>
-            <?php if ((int)$u['id'] !== (int)current_user()['id']): ?>
-              <input type="hidden" name="status" value="<?= $u['status'] === 'active' ? 'disabled' : 'active' ?>">
-              <button class="btn tiny <?= $u['status'] === 'pending' ? 'primary' : '' ?>" name="action" value="status"><?= ['active' => 'ระงับ', 'pending' => 'อนุมัติ', 'disabled' => 'เปิดใช้'][$u['status']] ?></button>
-              <button class="btn tiny" name="action" value="reset" data-confirm="ตั้งรหัสผ่านชั่วคราวให้บัญชีนี้?">รีเซ็ตรหัส</button>
-            <?php endif; ?></form></td>
-        </tr><?php endforeach; ?></table></div>
-    <?php });
+          <td><?= e(ROLES[$u['role']]) ?><?php if (!empty($u['oa_user_id'])): ?><br><small class="muted">RVC-ONE</small><?php endif; ?></td>
+          <td><span class="badge <?= ['active' => 'ok', 'pending' => 'warn', 'disabled' => 'bad'][$u['status']] ?>"><?= $statuses[$u['status']] ?></span></td>
+          <td class="nowrap muted"><?= e(thai_date($u['last_login_at'], true)) ?: '-' ?></td>
+          <td><div class="row end">
+            <?php if ($u['role'] === 'student'): ?><a class="btn tiny" href="<?= url('portfolio', ['id' => $id]) ?>">e-Portfolio</a><?php endif;
+            if ($id !== $me):
+                if (!empty($u['oa_user_id']) && in_array($u['role'], STAFF_ROLES, true)) {
+                    modal_button("m-role-$id", 'สิทธิ์', '', 'btn tiny');
+                    modal("m-role-$id", 'กำหนดสิทธิ์: ' . $u['display_name'], function () use ($id, $u, $roleSelect) { ?>
+                      <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="role"><input type="hidden" name="id" value="<?= $id ?>">
+                        <label>สิทธิ์<?php $roleSelect($u['role'], STAFF_ROLES); ?></label>
+                        <p class="muted">กรรมการทุนเห็นข้อมูลครอบครัวของผู้สมัครทุน และผู้ดูแลเห็นข้อมูลทั้งหมด</p>
+                        <div class="row end"><button class="btn primary">บันทึกสิทธิ์</button></div></form>
+                    <?php });
+                } ?>
+              <form method="post" class="row"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>">
+                <input type="hidden" name="status" value="<?= $u['status'] === 'active' ? 'disabled' : 'active' ?>">
+                <button class="btn tiny <?= $u['status'] === 'pending' ? 'primary' : '' ?>" name="action" value="status"><?= ['active' => 'ระงับ', 'pending' => 'อนุมัติ', 'disabled' => 'เปิดใช้'][$u['status']] ?></button>
+                <button class="btn tiny" name="action" value="reset" data-confirm="ตั้งรหัสผ่านชั่วคราวให้บัญชีนี้?">รีเซ็ตรหัส</button></form>
+            <?php endif; ?></div></td>
+        <?php });
+    });
 }
 
 function page_verify(): void
@@ -255,11 +266,17 @@ function page_export(): void
 
 function page_audit(): void
 {
-    $list = rows('SELECT a.*, u.username FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 300');
-    page('บันทึกการใช้งาน', function () use ($list) { ?>
-      <h1>บันทึกการใช้งาน (300 รายการล่าสุด)</h1>
-      <div class="card scroll"><table class="table"><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>รายละเอียด</th><th>IP</th></tr>
-        <?php foreach ($list as $a): ?><tr><td class="nowrap"><?= e(thai_date($a['created_at'], true)) ?></td><td><?= e($a['username'] ?? '-') ?></td><td><?= e($a['action']) ?></td><td><?= e(mb_strimwidth((string)$a['detail'], 0, 200, '…')) ?></td><td><?= e($a['ip']) ?></td></tr><?php endforeach; ?>
-      </table></div>
-    <?php });
+    $actions = array_column(rows('SELECT DISTINCT action FROM audit_logs ORDER BY action'), 'action', 'action');
+    $d = dt_load(['page' => 'audit', 'select' => 'a.*, u.username, u.display_name', 'from' => 'audit_logs a LEFT JOIN users u ON u.id=a.user_id', 'order' => 'a.id DESC',
+        'search' => ['u.username', 'u.display_name', 'a.detail', 'a.ip'], 'placeholder' => 'ค้นหาผู้ใช้ รายละเอียด หรือ IP',
+        'filters' => ['action' => ['ทุกการกระทำ', $actions, 'a.action=?'],
+            'days' => ['ทุกช่วงเวลา', ['1' => '24 ชั่วโมงล่าสุด', '7' => '7 วันล่าสุด', '30' => '30 วันล่าสุด'], 'a.created_at > NOW() - INTERVAL ? DAY']],
+        'sort' => ['time' => 'a.id', 'user' => 'u.username', 'action' => 'a.action']]);
+    page('บันทึกการใช้งาน', function () use ($d) {
+        page_head('บันทึกการใช้งาน');
+        dt_table($d, [['เวลา', 'time'], ['ผู้ใช้', 'user'], ['การกระทำ', 'action'], ['รายละเอียด'], ['IP']], function (array $a) { ?>
+          <td class="nowrap"><?= e(thai_date($a['created_at'], true)) ?></td><td><?= e($a['username'] ?? '-') ?></td><td><?= e($a['action']) ?></td>
+          <td><?= e(mb_strimwidth((string)$a['detail'], 0, 200, '…')) ?></td><td><?= e($a['ip']) ?></td>
+        <?php });
+    });
 }

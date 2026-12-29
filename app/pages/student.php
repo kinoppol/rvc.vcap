@@ -128,49 +128,55 @@ function page_section(): void
             if ($ex instanceof PDOException) throw $ex;
             flash($ex->getMessage(), 'bad');
         }
-        redirect(url('section', ['s' => $k]));
+        redirect(list_url('section'));
     }
     $edit = isset($_GET['edit']) ? row("SELECT * FROM `$k` WHERE id=? AND user_id=?", [(int)$_GET['edit'], $uid]) : null;
-    $items = section_items($k, $uid);
-    page($sec['label'], function () use ($k, $sec, $edit, $items) { ?>
-      <h1>แฟ้มผลงาน</h1>
+    $title = array_values(array_intersect(['title', 'position', 'institution', 'name'], array_keys($sec['fields'])))[0];
+    $text = array_keys(array_filter($sec['fields'], fn($f) => in_array($f[1], ['text', 'textarea', 'select'], true)));
+    $d = dt_load(['page' => 'section', 'keep' => ['s' => $k], 'select' => '*', 'from' => "`$k`", 'where' => ['user_id=?'], 'params' => [$uid], 'order' => $sec['order'],
+        'search' => array_map(fn($c) => "`$c`", $text), 'placeholder' => 'ค้นหาในหมวดนี้', 'empty' => 'ยังไม่มีรายการ กด "เพิ่มรายการ" เพื่อเริ่ม',
+        'filters' => ['verified' => ['ทุกสถานะการตรวจ', ['yes' => 'ตรวจสอบแล้ว', 'no' => 'ยังไม่ตรวจสอบ'], ['yes' => 'verified_at IS NOT NULL', 'no' => 'verified_at IS NULL']]],
+        'sort' => ['title' => "`$title`", 'added' => 'id']]);
+    page($sec['label'], function () use ($k, $sec, $edit, $d, $title) {
+        page_head('แฟ้มผลงาน', fn() => modal_button($edit ? 'm-new' : 'm-item', 'เพิ่มรายการ', 'plus', 'btn primary')); ?>
       <div class="tabs"><?php foreach (sections() as $key => $s): ?><a class="<?= $key === $k ? 'on' : '' ?>" href="<?= url('section', ['s' => $key]) ?>"><?= icon($s['icon']) ?><?= e($s['label']) ?></a><?php endforeach; ?></div>
-      <form method="post" enctype="multipart/form-data" class="card form">
-        <h2><?= $edit ? 'แก้ไขรายการ' : 'เพิ่ม' . e($sec['label']) ?></h2>
-        <?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
-        <div class="grid2">
-          <?php foreach ($sec['fields'] as $name => $f):
-              [$label, $type] = $f;
-              $v = e($edit[$name] ?? '');
-              $req = !empty($f[3]) ? 'required' : ''; ?>
-            <label class="<?= $type === 'textarea' ? 'full' : '' ?>"><?= e($label) ?><?= $req ? ' *' : '' ?>
-              <?php if ($type === 'select'): ?><select name="<?= $name ?>" <?= $req ?>><option value="">- เลือก -</option><?php foreach ($f[2] as $o): ?><option <?= ($edit[$name] ?? '') === $o ? 'selected' : '' ?>><?= e($o) ?></option><?php endforeach; ?></select>
-              <?php elseif ($type === 'textarea'): ?><textarea name="<?= $name ?>" rows="3"><?= $v ?></textarea>
-              <?php else: ?><input name="<?= $name ?>" value="<?= $v ?>" <?= $req ?> type="<?= ['date' => 'date', 'year' => 'number', 'number' => 'number', 'gpa' => 'number', 'url' => 'url'][$type] ?? 'text' ?>" <?= $type === 'gpa' ? 'step="0.01" min="0" max="4"' : ($type === 'year' ? 'min="2480" max="2700"' : '') ?>>
-              <?php endif; ?>
-            </label>
-          <?php endforeach; ?>
-          <label class="full">ไฟล์หลักฐาน (รูปหรือ PDF ไม่เกิน 5 MB) <?= !empty($edit['attachment']) ? '— มีไฟล์แล้ว เลือกใหม่เพื่อแทนที่' : '' ?><input type="file" name="attachment" accept="image/*,application/pdf"></label>
-        </div>
-        <?php if (!empty($edit['verified_at'])): ?><p class="alert warn">รายการนี้ผ่านการตรวจสอบแล้ว เมื่อแก้ไขจะต้องตรวจสอบใหม่</p><?php endif; ?>
-        <div class="row"><button class="btn primary">บันทึก</button><?php if ($edit): ?><a class="btn" href="<?= url('section', ['s' => $k]) ?>">ยกเลิก</a><?php endif; ?></div>
-      </form>
-      <?php if (!$items): ?><div class="card empty">ยังไม่มีรายการ เริ่มเพิ่มได้จากแบบฟอร์มด้านบน</div><?php endif; ?>
-      <?php foreach ($items as $i):
-          $values = [];
-          foreach ($sec['fields'] as $name => [$label, $type]) if ((string)$i[$name] !== '') $values[$name] = $type === 'date' ? thai_date($i[$name]) : (string)$i[$name];
-          $title = $values['title'] ?? $values['position'] ?? $values['institution'] ?? $values['name'] ?? '';
-          unset($values['title'], $values['position'], $values['institution'], $values['name']); ?>
-        <div class="card item">
-          <div class="grow"><h3><?= e($title) ?> <?= $i['verified_at'] ? '<span class="verified">✔ ตรวจสอบแล้ว</span>' : '' ?></h3>
-            <p class="muted"><?= e(implode(' · ', $values)) ?></p>
-            <?php if ($i['attachment']): ?><a target="_blank" href="<?= url('file', ['f' => $i['attachment']]) ?>"><?= icon('paperclip') ?> ดูหลักฐาน</a><?php endif; ?></div>
-          <a class="btn small" href="<?= url('section', ['s' => $k, 'edit' => $i['id']]) ?>">แก้ไข</a>
-          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><button class="btn small danger" data-confirm="ลบรายการนี้?">ลบ</button></form>
-        </div>
-      <?php endforeach;
+      <?php
+        modal($edit ? 'm-new' : 'm-item', 'เพิ่ม' . $sec['label'], fn() => section_form($sec, null));
+        if ($edit) modal('m-item', 'แก้ไขรายการ', fn() => section_form($sec, $edit), true);
+        dt_table($d, [['รายการ', 'title'], ['รายละเอียด'], ['หลักฐาน'], ['']], function (array $i) use ($k, $sec, $title) {
+            $values = [];
+            foreach ($sec['fields'] as $name => [, $type]) if ($name !== $title && (string)$i[$name] !== '') $values[] = $type === 'date' ? thai_date($i[$name]) : (string)$i[$name]; ?>
+          <td><b><?= e($i[$title]) ?></b></td><td class="muted"><?= e(implode(' · ', $values)) ?></td>
+          <td class="nowrap"><?php if ($i['attachment']): ?><a target="_blank" href="<?= url('file', ['f' => $i['attachment']]) ?>"><?= icon('paperclip') ?> ดูหลักฐาน</a><?php else: ?><span class="muted">-</span><?php endif; ?>
+            <?= $i['verified_at'] ? '<br><span class="verified">✔ ตรวจสอบแล้ว</span>' : '' ?></td>
+          <td><div class="row end"><a class="btn small" href="<?= url('section', ['s' => $k, 'edit' => $i['id']]) ?>">แก้ไข</a>
+            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><button class="btn small danger" data-confirm="ลบรายการนี้?">ลบ</button></form></div></td>
+        <?php });
     });
 }
+
+function section_form(array $sec, ?array $edit): void
+{ ?>
+  <form method="post" enctype="multipart/form-data" class="form">
+    <?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
+    <div class="grid2">
+      <?php foreach ($sec['fields'] as $name => $f):
+          [$label, $type] = $f;
+          $v = e($edit[$name] ?? '');
+          $req = !empty($f[3]) ? 'required' : ''; ?>
+        <label class="<?= $type === 'textarea' ? 'full' : '' ?>"><?= e($label) ?><?= $req ? ' *' : '' ?>
+          <?php if ($type === 'select'): ?><select name="<?= $name ?>" <?= $req ?>><option value="">- เลือก -</option><?php foreach ($f[2] as $o): ?><option <?= ($edit[$name] ?? '') === $o ? 'selected' : '' ?>><?= e($o) ?></option><?php endforeach; ?></select>
+          <?php elseif ($type === 'textarea'): ?><textarea name="<?= $name ?>" rows="3"><?= $v ?></textarea>
+          <?php else: ?><input name="<?= $name ?>" value="<?= $v ?>" <?= $req ?> type="<?= ['date' => 'date', 'year' => 'number', 'number' => 'number', 'gpa' => 'number', 'url' => 'url'][$type] ?? 'text' ?>" <?= $type === 'gpa' ? 'step="0.01" min="0" max="4"' : ($type === 'year' ? 'min="2480" max="2700"' : '') ?>>
+          <?php endif; ?>
+        </label>
+      <?php endforeach; ?>
+      <label class="full">ไฟล์หลักฐาน (รูปหรือ PDF ไม่เกิน 5 MB) <?= !empty($edit['attachment']) ? '— มีไฟล์แล้ว เลือกใหม่เพื่อแทนที่' : '' ?><input type="file" name="attachment" accept="image/*,application/pdf"></label>
+    </div>
+    <?php if (!empty($edit['verified_at'])): ?><p class="alert warn">รายการนี้ผ่านการตรวจสอบแล้ว เมื่อแก้ไขจะต้องตรวจสอบใหม่</p><?php endif; ?>
+    <div class="row end"><button class="btn primary">บันทึก</button></div>
+  </form>
+<?php }
 
 function page_family(): void
 {
@@ -234,7 +240,8 @@ function page_share(): void
         }
         redirect(url('share'));
     }
-    $views = rows("SELECT detail, created_at FROM audit_logs WHERE action='view_portfolio' AND target_user_id=? ORDER BY id DESC LIMIT 30", [$uid]);
+    $views = dt_load(['page' => 'share', 'select' => 'a.detail, a.created_at', 'from' => 'audit_logs a', 'where' => ["a.action='view_portfolio'", 'a.target_user_id=?'], 'params' => [$uid],
+        'order' => 'a.id DESC', 'sort' => ['time' => 'a.id', 'who' => 'a.detail'], 'empty' => 'ยังไม่มีผู้เข้าชม', 'per' => 10]);
     page('การเปิดเผยข้อมูล', function () use ($p, $views) {
         $link = base_url() . url('view', ['t' => $p['share_token']]);
         $c = fn(string $k, string $label) => print('<label class="check"><input type="checkbox" name="' . $k . '" value="1" ' . ($p[$k] ? 'checked' : '') . '> ' . $label . '</label>'); ?>
@@ -256,9 +263,8 @@ function page_share(): void
           <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="reset"><button class="btn danger small" data-confirm="ลิงก์และ QR เดิมจะใช้ไม่ได้ ยืนยัน?">ยกเลิกลิงก์เดิมและสร้างใหม่</button></form>
         <?php else: ?><p class="muted">ปิดอยู่ เปิดตัวเลือกแรกด้านบนแล้วบันทึกเพื่อใช้ลิงก์และ QR</p><?php endif; ?>
       </div>
-      <div class="card"><h2>ผู้เข้าชมล่าสุด</h2>
-        <?php if (!$views): ?><p class="muted">ยังไม่มีผู้เข้าชม</p><?php else: ?><table class="table"><?php foreach ($views as $v): ?><tr><td><?= e($v['detail']) ?></td><td class="right muted"><?= e(thai_date($v['created_at'], true)) ?></td></tr><?php endforeach; ?></table><?php endif; ?>
-      </div>
+      <h2 class="sec-title">ผู้เข้าชมล่าสุด</h2>
+      <?php dt_table($views, [['ผู้เข้าชม', 'who'], ['เวลา', 'time']], function (array $v) { ?><td><?= e($v['detail']) ?></td><td class="nowrap muted"><?= e(thai_date($v['created_at'], true)) ?></td><?php }); ?>
     <?php });
 }
 
@@ -328,28 +334,39 @@ function page_jobs(): void
                 flash($ex->getMessage(), 'bad');
             }
         }
-        redirect(url('jobs'));
+        redirect(list_url('jobs'));
     }
-    $list = rows("SELECT o.*, u.org_name, u.display_name, a.status app_status FROM openings o JOIN users u ON u.id=o.company_id AND u.status='active'
-        LEFT JOIN applications a ON a.opening_id=o.id AND a.user_id=? WHERE (o.is_open=1 AND (o.close_date IS NULL OR o.close_date>=CURDATE())) OR a.id IS NOT NULL ORDER BY o.id DESC", [$uid]);
-    page('สมัครงาน / ฝึกงาน', function () use ($list) { ?>
-      <h1>สมัครงาน / ฝึกงานฝึกอาชีพ</h1>
-      <?php if (!$list): ?><div class="card empty">ยังไม่มีประกาศรับสมัคร</div><?php endif;
-      foreach ($list as $o): ?>
-        <div class="card">
-          <div class="row"><h2 class="grow"><?= e($o['title']) ?></h2><span class="pill"><?= e($o['kind']) ?></span><?= $o['app_status'] ? status_badge($o['app_status']) : '' ?></div>
-          <p class="muted"><?= icon('building') ?> <?= e($o['org_name'] ?: $o['display_name']) ?> <?= $o['location'] ? '· ' . icon('pin') . ' ' . e($o['location']) : '' ?> <?= $o['seats'] ? '· รับ ' . (int)$o['seats'] . ' คน' : '' ?> <?= $o['close_date'] ? '· ปิดรับ ' . e(thai_date($o['close_date'])) : '' ?></p>
-          <p><?= nl2br(e($o['detail'])) ?></p>
-          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="opening_id" value="<?= (int)$o['id'] ?>">
-            <?php if (!$o['app_status'] || $o['app_status'] === 'withdrawn'): ?>
-              <label>ข้อความถึงสถานประกอบการ<textarea name="message" rows="2"></textarea></label>
-              <div class="row"><button class="btn primary" data-confirm="สถานประกอบการจะเห็นแฟ้มผลงานและข้อมูลติดต่อของคุณ ยืนยันสมัคร?">สมัครด้วยแฟ้มผลงาน</button></div>
-            <?php elseif (in_array($o['app_status'], ['submitted', 'reviewing'], true)): ?>
-              <input type="hidden" name="action" value="withdraw"><div class="row"><button class="btn small danger" data-confirm="ถอนใบสมัคร?">ถอนใบสมัคร</button></div>
-            <?php endif; ?>
-          </form>
-        </div>
-      <?php endforeach;
+    require_once APP_DIR . '/pages/company.php';
+    $d = dt_load(['page' => 'jobs', 'select' => 'o.*, u.org_name, u.display_name, a.status app_status',
+        'from' => "openings o JOIN users u ON u.id=o.company_id AND u.status='active' LEFT JOIN applications a ON a.opening_id=o.id AND a.user_id=?", 'from_params' => [$uid],
+        'where' => ['((o.is_open=1 AND (o.close_date IS NULL OR o.close_date>=CURDATE())) OR a.id IS NOT NULL)'], 'order' => 'o.id DESC',
+        'search' => ['o.title', 'o.detail', 'o.location', 'u.org_name'], 'placeholder' => 'ค้นหาตำแหน่ง สถานประกอบการ หรือสถานที่', 'empty' => 'ยังไม่มีประกาศรับสมัคร',
+        'filters' => ['kind' => ['ทุกประเภท', array_combine(OPENING_KINDS, OPENING_KINDS), 'o.kind=?'],
+            'mine' => ['ทุกประกาศ', ['yes' => 'ที่ฉันสมัครแล้ว', 'no' => 'ที่ยังไม่ได้สมัคร'], ['yes' => "a.status<>'withdrawn'", 'no' => "(a.id IS NULL OR a.status='withdrawn')"]]],
+        'sort' => ['title' => 'o.title', 'org' => 'u.org_name', 'kind' => 'o.kind', 'close' => 'o.close_date']]);
+    page('สมัครงาน / ฝึกงาน', function () use ($d) {
+        page_head('สมัครงาน / ฝึกงานฝึกอาชีพ');
+        dt_table($d, [['ตำแหน่ง', 'title'], ['สถานประกอบการ', 'org'], ['ประเภท', 'kind'], ['ปิดรับ', 'close'], ['ใบสมัครของฉัน'], ['']], function (array $o) {
+            $id = (int)$o['id'];
+            $new = !$o['app_status'] || $o['app_status'] === 'withdrawn'; ?>
+          <td><b><?= e($o['title']) ?></b><?php if ($o['seats']): ?><br><small class="muted">รับ <?= (int)$o['seats'] ?> คน</small><?php endif; ?></td>
+          <td><?= e($o['org_name'] ?: $o['display_name']) ?><?php if ($o['location']): ?><br><small class="muted"><?= e($o['location']) ?></small><?php endif; ?></td>
+          <td><?= e($o['kind']) ?></td><td class="nowrap"><?= e(thai_date($o['close_date'])) ?: '-' ?></td><td><?= $o['app_status'] ? status_badge($o['app_status']) : '<span class="muted">-</span>' ?></td>
+          <td class="right"><?php
+            modal_button("m-job-$id", $new ? 'ดูและสมัคร' : 'รายละเอียด', '', 'btn small' . ($new ? ' primary' : ''));
+            modal("m-job-$id", $o['title'], function () use ($o, $id, $new) { ?>
+              <p class="muted"><?= icon('building') ?> <?= e($o['org_name'] ?: $o['display_name']) ?> <?= $o['location'] ? '· ' . icon('pin') . ' ' . e($o['location']) : '' ?></p>
+              <p><?= nl2br(e($o['detail'])) ?></p>
+              <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="opening_id" value="<?= $id ?>">
+                <?php if ($new): ?>
+                  <label>ข้อความถึงสถานประกอบการ<textarea name="message" rows="3"></textarea></label>
+                  <div class="row end"><button class="btn primary" data-confirm="สถานประกอบการจะเห็นแฟ้มผลงานและข้อมูลติดต่อของคุณ ยืนยันสมัคร?">สมัครด้วยแฟ้มผลงาน</button></div>
+                <?php elseif (in_array($o['app_status'], ['submitted', 'reviewing'], true)): ?>
+                  <input type="hidden" name="action" value="withdraw"><div class="row end"><button class="btn danger" data-confirm="ถอนใบสมัคร?">ถอนใบสมัคร</button></div>
+                <?php endif; ?>
+              </form>
+            <?php }); ?></td>
+        <?php });
     });
 }
 
@@ -373,28 +390,36 @@ function page_scholarships(): void
         } else {
             flash('ทุนนี้ยังไม่เปิดหรือปิดรับแล้ว', 'bad');
         }
-        redirect(url('scholarships'));
+        redirect(list_url('scholarships'));
     }
-    $list = rows('SELECT s.*, a.status app_status FROM scholarships s LEFT JOIN scholarship_applications a ON a.scholarship_id=s.id AND a.user_id=?
-        WHERE (s.is_open=1 AND (s.close_date IS NULL OR s.close_date>=CURDATE())) OR a.id IS NOT NULL ORDER BY s.id DESC', [$uid]);
-    page('ทุนการศึกษา', function () use ($list) { ?>
-      <h1>ทุนการศึกษา</h1>
-      <?php if (!$list): ?><div class="card empty">ยังไม่มีทุนที่เปิดรับ</div><?php endif;
-      foreach ($list as $s): ?>
-        <div class="card">
-          <div class="row"><h2 class="grow"><?= e($s['title']) ?></h2><?= $s['app_status'] ? status_badge($s['app_status']) : '' ?></div>
-          <p class="muted"><?= e($s['sponsor']) ?> <?= $s['amount'] ? '· ทุนละ ' . number_format((int)$s['amount']) . ' บาท' : '' ?> <?= $s['seats'] ? '· ' . (int)$s['seats'] . ' ทุน' : '' ?> <?= $s['close_date'] ? '· ปิดรับ ' . e(thai_date($s['close_date'])) : '' ?></p>
-          <p><?= nl2br(e($s['criteria'])) ?></p>
-          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="scholarship_id" value="<?= (int)$s['id'] ?>">
-            <?php if (!$s['app_status'] || $s['app_status'] === 'withdrawn'): ?>
-              <label>เหตุผลที่ขอรับทุน<textarea name="reason" rows="3" required></textarea></label>
-              <label class="check"><input type="checkbox" name="consent" value="1" required> ยินยอมให้กรรมการทุนดูแฟ้มผลงานและข้อมูลสภาพครอบครัวของฉันเพื่อพิจารณาทุน</label>
-              <div class="row"><button class="btn primary">สมัครทุน</button></div>
-            <?php elseif (in_array($s['app_status'], ['submitted', 'reviewing'], true)): ?>
-              <input type="hidden" name="action" value="withdraw"><div class="row"><button class="btn small danger" data-confirm="ถอนใบสมัครทุน?">ถอนใบสมัคร</button></div>
-            <?php endif; ?>
-          </form>
-        </div>
-      <?php endforeach;
+    $d = dt_load(['page' => 'scholarships', 'select' => 's.*, a.status app_status',
+        'from' => 'scholarships s LEFT JOIN scholarship_applications a ON a.scholarship_id=s.id AND a.user_id=?', 'from_params' => [$uid],
+        'where' => ['((s.is_open=1 AND (s.close_date IS NULL OR s.close_date>=CURDATE())) OR a.id IS NOT NULL)'], 'order' => 's.id DESC',
+        'search' => ['s.title', 's.sponsor', 's.criteria'], 'placeholder' => 'ค้นหาชื่อทุนหรือผู้ให้ทุน', 'empty' => 'ยังไม่มีทุนที่เปิดรับ',
+        'filters' => ['mine' => ['ทุกทุน', ['yes' => 'ที่ฉันสมัครแล้ว', 'no' => 'ที่ยังไม่ได้สมัคร'], ['yes' => "a.status<>'withdrawn'", 'no' => "(a.id IS NULL OR a.status='withdrawn')"]]],
+        'sort' => ['title' => 's.title', 'amount' => 's.amount', 'close' => 's.close_date']]);
+    page('ทุนการศึกษา', function () use ($d) {
+        page_head('ทุนการศึกษา');
+        dt_table($d, [['ทุน', 'title'], ['ทุนละ (บาท)', 'amount', 'right'], ['จำนวนทุน', '', 'right'], ['ปิดรับ', 'close'], ['ใบสมัครของฉัน'], ['']], function (array $s) {
+            $id = (int)$s['id'];
+            $new = !$s['app_status'] || $s['app_status'] === 'withdrawn'; ?>
+          <td><b><?= e($s['title']) ?></b><?php if ($s['sponsor']): ?><br><small class="muted"><?= e($s['sponsor']) ?></small><?php endif; ?></td>
+          <td class="right"><?= $s['amount'] ? number_format((int)$s['amount']) : '-' ?></td><td class="right"><?= $s['seats'] ? (int)$s['seats'] : '-' ?></td>
+          <td class="nowrap"><?= e(thai_date($s['close_date'])) ?: '-' ?></td><td><?= $s['app_status'] ? status_badge($s['app_status']) : '<span class="muted">-</span>' ?></td>
+          <td class="right"><?php
+            modal_button("m-sch-$id", $new ? 'ดูและสมัคร' : 'รายละเอียด', '', 'btn small' . ($new ? ' primary' : ''));
+            modal("m-sch-$id", $s['title'], function () use ($s, $id, $new) { ?>
+              <p class="muted"><?= e($s['sponsor']) ?></p><p><?= nl2br(e($s['criteria'])) ?></p>
+              <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="scholarship_id" value="<?= $id ?>">
+                <?php if ($new): ?>
+                  <label>เหตุผลที่ขอรับทุน<textarea name="reason" rows="3" required></textarea></label>
+                  <label class="check"><input type="checkbox" name="consent" value="1" required> ยินยอมให้กรรมการทุนดูแฟ้มผลงานและข้อมูลสภาพครอบครัวของฉันเพื่อพิจารณาทุน</label>
+                  <div class="row end"><button class="btn primary">สมัครทุน</button></div>
+                <?php elseif (in_array($s['app_status'], ['submitted', 'reviewing'], true)): ?>
+                  <input type="hidden" name="action" value="withdraw"><div class="row end"><button class="btn danger" data-confirm="ถอนใบสมัครทุน?">ถอนใบสมัคร</button></div>
+                <?php endif; ?>
+              </form>
+            <?php }); ?></td>
+        <?php });
     });
 }

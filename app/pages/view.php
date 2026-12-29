@@ -31,8 +31,20 @@ function page_portfolio(): void
     if (!$a || !$a['view']) abort(403, 'ไม่มีสิทธิ์ดูแฟ้มนี้ หรือเจ้าของยังไม่เปิดเผย');
     if ((int)$u['id'] !== $id) audit('view_portfolio', ROLES[$u['role']] . ' ' . ($u['org_name'] ?: $u['display_name']), $id);
     header('Cache-Control: no-store');
-    page($p['name_th'], function () use ($p, $a, $u) {
-        echo '<div class="toolbar no-print"><button class="btn" data-print>' . icon('printer') . ' พิมพ์</button></div>';
+    $canShare = $u['role'] === 'admin' || (int)$u['id'] === $id;
+    $preview = $canShare && isset($_GET['preview']);
+    page($p['name_th'], function () use ($p, $a, $u, $id, $canShare, $preview) { ?>
+      <div class="toolbar no-print">
+        <?php if ($preview): ?><a class="btn" href="<?= url('portfolio', ['id' => $id]) ?>">← กลับ</a>
+        <?php elseif ($canShare): ?><a class="btn primary" href="<?= url('portfolio', ['id' => $id, 'preview' => 1]) ?>"><?= icon('eye') ?> ดู e-Portfolio</a><?php endif; ?>
+        <?php if ($canShare) share_button($p); ?>
+        <button class="btn" data-print><?= icon('printer') ?> พิมพ์</button>
+        <?php if ($preview): ?><span class="muted">แสดงเหมือนที่ผู้ได้รับลิงก์เห็น</span><?php endif; ?>
+      </div>
+      <?php if ($preview) {
+            render_portfolio($p, ['contact' => (bool)$p['show_contact'], 'files' => false, 'qr' => $p['share_enabled'] ? base_url() . url('view', ['t' => $p['share_token']]) : '']);
+            return;
+        }
         render_portfolio($p, ['contact' => $a['contact'], 'files' => $a['files'], 'admin' => $u['role'] === 'admin']);
         if ($a['family'] && (int)$u['id'] !== (int)$p['user_id']) {
             echo '<div class="no-print">';

@@ -66,22 +66,27 @@ function page_reviews(): void
         });
         return;
     }
-    $list = rows("SELECT a.id, a.status, a.created_at, s.title, p.name_th, p.level, p.major,
+    $titles = array_column(rows('SELECT id, title FROM scholarships ORDER BY id DESC'), 'title', 'id');
+    $statuses = array_intersect_key(APP_STATUS, array_flip(['submitted', 'reviewing', 'approved', 'rejected']));
+    $d = dt_load(['page' => 'reviews', 'select' => "a.id, a.status, a.created_at, s.title, p.name_th, p.level, p.major,
             COALESCE(f.father_income,0)+COALESCE(f.mother_income,0)+COALESCE(f.guardian_income,0) income,
             (SELECT ROUND(AVG(score),1) FROM scholarship_reviews r WHERE r.application_id=a.id) avg_score,
-            (SELECT COUNT(*) FROM scholarship_reviews r WHERE r.application_id=a.id) n
-        FROM scholarship_applications a JOIN scholarships s ON s.id=a.scholarship_id JOIN profiles p ON p.user_id=a.user_id
-        LEFT JOIN families f ON f.user_id=a.user_id WHERE a.status<>'withdrawn' ORDER BY s.id DESC, avg_score DESC, a.id");
-    page('ใบสมัครทุน', function () use ($list) { ?>
-      <h1>ใบสมัครทุนการศึกษา</h1>
-      <div class="card scroll"><table class="table">
-        <tr><th>ทุน</th><th>ผู้สมัคร</th><th>สาขา</th><th class="right">รายได้ครอบครัว/เดือน</th><th class="right">คะแนนเฉลี่ย</th><th>สถานะ</th><th></th></tr>
-        <?php foreach ($list as $a): ?><tr><td><?= e($a['title']) ?></td><td><?= e($a['name_th']) ?></td><td><?= e($a['level'] . ' ' . $a['major']) ?></td>
+            (SELECT COUNT(*) FROM scholarship_reviews r WHERE r.application_id=a.id) n",
+        'from' => 'scholarship_applications a JOIN scholarships s ON s.id=a.scholarship_id JOIN profiles p ON p.user_id=a.user_id LEFT JOIN families f ON f.user_id=a.user_id',
+        'where' => ["a.status<>'withdrawn'"], 'order' => 's.id DESC, avg_score DESC, a.id', 'search' => ['p.name_th', 'p.major', 's.title'], 'placeholder' => 'ค้นหาผู้สมัคร สาขา หรือชื่อทุน', 'empty' => 'ยังไม่มีใบสมัคร',
+        'filters' => ['scholarship' => ['ทุกทุน', $titles, 'a.scholarship_id=?'], 'status' => ['ทุกสถานะ', $statuses, 'a.status=?'],
+            'mine' => ['ทั้งที่ให้คะแนนแล้วและยัง', ['no' => 'ฉันยังไม่ให้คะแนน', 'yes' => 'ฉันให้คะแนนแล้ว'], [
+                'no' => 'NOT EXISTS(SELECT 1 FROM scholarship_reviews r WHERE r.application_id=a.id AND r.reviewer_id=' . (int)$u['id'] . ')',
+                'yes' => 'EXISTS(SELECT 1 FROM scholarship_reviews r WHERE r.application_id=a.id AND r.reviewer_id=' . (int)$u['id'] . ')']]],
+        'sort' => ['title' => 's.title', 'name' => 'p.name_th', 'income' => 'income', 'score' => 'avg_score', 'status' => 'a.status']]);
+    page('ใบสมัครทุน', function () use ($d) {
+        page_head('ใบสมัครทุนการศึกษา');
+        dt_table($d, [['ทุน', 'title'], ['ผู้สมัคร', 'name'], ['สาขา'], ['รายได้ครอบครัว/เดือน', 'income', 'right'], ['คะแนนเฉลี่ย', 'score', 'right'], ['สถานะ', 'status'], ['']], function (array $a) { ?>
+          <td><?= e($a['title']) ?></td><td><?= e($a['name_th']) ?></td><td><?= e($a['level'] . ' ' . $a['major']) ?></td>
           <td class="right"><?= number_format((int)$a['income']) ?></td><td class="right"><?= $a['n'] ? e($a['avg_score']) . ' (' . (int)$a['n'] . ')' : '-' ?></td>
-          <td><?= status_badge($a['status']) ?></td><td><a class="btn small" href="<?= url('reviews', ['id' => $a['id']]) ?>">พิจารณา</a></td></tr><?php endforeach; ?>
-        <?php if (!$list): ?><tr><td colspan="7" class="center muted">ยังไม่มีใบสมัคร</td></tr><?php endif; ?>
-      </table></div>
-    <?php });
+          <td><?= status_badge($a['status']) ?></td><td class="right"><a class="btn small" href="<?= url('reviews', ['id' => $a['id']]) ?>">พิจารณา</a></td>
+        <?php });
+    });
 }
 
 function page_manage_scholarships(): void
@@ -96,24 +101,29 @@ function page_manage_scholarships(): void
                 'criteria' => input('criteria', 3000), 'open_date' => $date('open_date'), 'close_date' => $date('close_date')]);
             flash('เพิ่มทุนการศึกษาแล้ว');
         }
-        redirect(url('manage_scholarships'));
+        redirect(list_url('manage_scholarships'));
     }
-    $list = rows('SELECT * FROM scholarships ORDER BY id DESC');
-    page('ทุนการศึกษา', function () use ($list) { ?>
-      <h1>จัดการทุนการศึกษา</h1>
-      <form method="post" class="card form"><h2>เพิ่มทุน</h2><?= csrf_field() ?>
-        <div class="grid2">
-          <label>ชื่อทุน *<input name="title" required></label><label>ผู้ให้ทุน<input name="sponsor"></label>
-          <label>จำนวนเงินต่อทุน<input type="number" name="amount" min="0"></label><label>จำนวนทุน<input type="number" name="seats" min="1"></label>
-          <label>เปิดรับ<input type="date" name="open_date"></label><label>ปิดรับ<input type="date" name="close_date"></label>
-          <label class="full">หลักเกณฑ์<textarea name="criteria" rows="3"></textarea></label>
-        </div><div class="row"><button class="btn primary">เพิ่มทุน</button></div>
-      </form>
-      <?php foreach ($list as $s): ?>
-        <div class="card item"><div class="grow"><h3><?= e($s['title']) ?> <span class="badge <?= $s['is_open'] ? 'ok' : '' ?>"><?= $s['is_open'] ? 'เปิด' : 'ปิด' ?></span></h3>
-          <p class="muted"><?= e($s['sponsor']) ?> <?= $s['amount'] ? '· ' . number_format((int)$s['amount']) . ' บาท' : '' ?></p></div>
-          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>"><button class="btn small"><?= $s['is_open'] ? 'ปิดรับ' : 'เปิดรับ' ?></button></form>
-        </div>
-      <?php endforeach;
+    $d = dt_load(['page' => 'manage_scholarships', 'select' => "s.*, (SELECT COUNT(*) FROM scholarship_applications a WHERE a.scholarship_id=s.id AND a.status<>'withdrawn') n", 'from' => 'scholarships s',
+        'order' => 's.id DESC', 'search' => ['s.title', 's.sponsor', 's.criteria'], 'placeholder' => 'ค้นหาชื่อทุนหรือผู้ให้ทุน', 'empty' => 'ยังไม่มีทุน กด "เพิ่มทุน" เพื่อเริ่ม',
+        'filters' => ['open' => ['ทุกสถานะ', ['1' => 'เปิด', '0' => 'ปิด'], 's.is_open=?']],
+        'sort' => ['title' => 's.title', 'amount' => 's.amount', 'close' => 's.close_date', 'n' => 'n']]);
+    page('ทุนการศึกษา', function () use ($d) {
+        page_head('จัดการทุนการศึกษา', fn() => modal_button('m-create', 'เพิ่มทุน', 'plus', 'btn primary'));
+        modal('m-create', 'เพิ่มทุน', function () { ?>
+          <form method="post" class="form"><?= csrf_field() ?>
+            <div class="grid2">
+              <label>ชื่อทุน *<input name="title" required></label><label>ผู้ให้ทุน<input name="sponsor"></label>
+              <label>จำนวนเงินต่อทุน<input type="number" name="amount" min="0"></label><label>จำนวนทุน<input type="number" name="seats" min="1"></label>
+              <label>เปิดรับ<input type="date" name="open_date"></label><label>ปิดรับ<input type="date" name="close_date"></label>
+              <label class="full">หลักเกณฑ์<textarea name="criteria" rows="3"></textarea></label>
+            </div><div class="row end"><button class="btn primary">เพิ่มทุน</button></div>
+          </form>
+        <?php });
+        dt_table($d, [['ชื่อทุน', 'title'], ['ทุนละ (บาท)', 'amount', 'right'], ['ใบสมัคร', 'n', 'right'], ['ปิดรับ', 'close'], ['สถานะ'], ['']], function (array $s) { ?>
+          <td><b><?= e($s['title']) ?></b><?php if ($s['sponsor']): ?><br><small class="muted"><?= e($s['sponsor']) ?></small><?php endif; ?></td>
+          <td class="right"><?= $s['amount'] ? number_format((int)$s['amount']) : '-' ?></td><td class="right"><a href="<?= url('reviews', ['scholarship' => $s['id']]) ?>"><?= (int)$s['n'] ?></a></td>
+          <td class="nowrap"><?= e(thai_date($s['close_date'])) ?: '-' ?></td><td><span class="badge <?= $s['is_open'] ? 'ok' : '' ?>"><?= $s['is_open'] ? 'เปิด' : 'ปิด' ?></span></td>
+          <td class="right"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>"><button class="btn small"><?= $s['is_open'] ? 'ปิดรับ' : 'เปิดรับ' ?></button></form></td>
+        <?php });
     });
 }

@@ -119,6 +119,16 @@ function oa_name_key(string $name): string
     return (string)preg_replace('/^(นางสาว|นาย|นาง|น\.ส\.)|\s+/u', '', trim($name));
 }
 
+/** ระดับและชั้นปีจากกลุ่มเรียน (ถ้าได้สิทธิ์ timetable) หรือหลักที่ 3 ของรหัส 11 หลัก @return array{0:string,1:string,2:bool} [ระดับ, ชั้นปี, มาจากกลุ่มเรียน] */
+function oa_student_level(array $o, string $code): array
+{
+    $group = $o['timetable']['class_group'] ?? null;
+    foreach (is_array($group) ? ['grade', 'name', 'abbr'] : [] as $k) {
+        if (preg_match('/(ปวช|ปวส)\.?\s*(\d)?/u', oa_text($group, $k, 200), $m)) return [$m[1] . '.', $m[2] ?? '', true];
+    }
+    return [preg_match('/^\d\d([23])\d{8}$/D', $code, $m) ? ['2' => 'ปวช.', '3' => 'ปวส.'][$m[1]] : '', '', false];
+}
+
 /**
  * เพิ่ม/อัปเดตผู้ใช้จากข้อมูล RVC-ONE โดยใช้ id เป็นคีย์ (รันซ้ำได้ผลเดิม)
  * ชื่อ แผนก รหัสนักศึกษา และตำแหน่ง ยึดตาม RVC-ONE ส่วนข้อมูลติดต่อและวันเกิดเติมเฉพาะช่องที่ยังว่าง
@@ -182,6 +192,11 @@ function oa_upsert_user(array $o): array
         $pn = ['name_th' => $name];
         if ($code !== '') $pn['student_code'] = $code;
         if ($dept !== '') $pn['department'] = $dept;
+        [$level, $year, $fromGroup] = oa_student_level($o, $code);
+        if ($level !== '' && ($fromGroup || $p['level'] === '' || ($code !== '' && $p['student_code'] !== $code))) $pn['level'] = $level;
+        if ($year !== '') $pn['year_level'] = $year;
+        $major = is_array($o['timetable']['class_group'] ?? null) ? oa_text($o['timetable']['class_group'], 'major', 150) : '';
+        if ($p['major'] === '' && $major !== '') $pn['major'] = $major;
         if ($p['phone'] === '') $pn['phone'] = $phone;
         if ($p['email'] === '') $pn['email'] = $email;
         if ($p['college'] === '') $pn['college'] = oa_config('OA_COLLEGE');

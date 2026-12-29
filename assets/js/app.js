@@ -1,11 +1,13 @@
 (function () {
-  document.querySelectorAll('[data-qr]').forEach(el => {
+  const drawQr = root => root.querySelectorAll('[data-qr]').forEach(el => {
+    if (el.firstChild) return;
     if (!window.qrcode) return;
     const q = qrcode(0, 'M');
     q.addData(el.dataset.qr);
     q.make();
     el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
   });
+  drawQr(document);
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-confirm],[data-print],[data-menu],[data-copy],[data-select]');
@@ -40,9 +42,73 @@
   }));
   document.querySelectorAll('[data-filter]').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }));
 
+  /* ---------- ฟอร์มใน dialog ---------- */
+  document.addEventListener('click', e => {
+    const open = e.target.closest('[data-open]');
+    if (open) {
+      const d = document.getElementById(open.dataset.open);
+      if (d) { drawQr(d); d.showModal(); }
+      return;
+    }
+    if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
+  });
+  document.querySelectorAll('dialog[data-autoopen]').forEach(d => d.showModal());
+
+  /* ---------- ตารางข้อมูล: เปลี่ยนเฉพาะผลลัพธ์ ไม่โหลดทั้งหน้า ---------- */
+  let dtRun = 0;
+  async function dtGo(box, href) {
+    const run = ++dtRun;
+    const out = box.querySelector('[data-dt-results]');
+    out.classList.add('loading');
+    try {
+      const r = await fetch(href, { credentials: 'same-origin' });
+      if (!r.ok || r.redirected) throw new Error('reload');
+      const next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-dt-results]');
+      if (!next) throw new Error('reload');
+      if (run !== dtRun) return;
+      out.innerHTML = next.innerHTML;
+      out.classList.remove('loading');
+      history.replaceState(null, '', href); // ฟอร์มที่ไม่มี action จะส่งกลับมาหน้าเดิมพร้อมตัวกรอง
+    } catch {
+      if (run === dtRun) location.href = href;
+    }
+  }
+  function dtFilter(form) {
+    const p = new URLSearchParams(location.search);
+    ['pg', 'edit'].forEach(k => p.delete(k));
+    new FormData(form).forEach((v, k) => {
+      if (['sort', 'dir', 'per'].includes(k)) return;
+      if (v === '') p.delete(k); else p.set(k, v);
+    });
+    dtGo(form.closest('[data-dt]'), 'index.php?' + p);
+  }
+  let dtTimer;
+  document.addEventListener('submit', e => {
+    if (!e.target.matches('.dt-tools')) return;
+    e.preventDefault();
+    clearTimeout(dtTimer);
+    dtFilter(e.target);
+  });
+  document.addEventListener('input', e => {
+    const form = e.target.closest('.dt-tools');
+    if (!form) return;
+    clearTimeout(dtTimer);
+    dtTimer = setTimeout(() => dtFilter(form), e.target.matches('select') ? 0 : 350);
+  });
+  document.addEventListener('change', e => {
+    if (e.target.matches('[data-dt-size]')) dtGo(e.target.closest('[data-dt]'), e.target.value);
+  });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('.dt-pages a, a.dt-sort');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    dtGo(a.closest('[data-dt]'), a.getAttribute('href'));
+  });
+
   /* ภาพเคลื่อนไหวระหว่างรอ (git / migration / ทดสอบ API) */
   let overlay, timers = [];
   function show(form) {
+    form.closest('dialog')?.close(); // dialog อยู่ชั้นบนสุด จะบังภาพรอ
     overlay = document.createElement('div');
     overlay.className = 'busy-overlay';
     overlay.innerHTML = '<div class="busy-box" role="alertdialog" aria-live="polite"><div class="busy-spin"></div><p class="busy-title"></p><div class="busy-step"></div>' +

@@ -35,3 +35,4 @@ require APP_DIR . '/core.php';
 require APP_DIR . '/Migrator.php';
 require APP_DIR . '/sections.php';
 require APP_DIR . '/oa.php';
+require APP_DIR . '/ui.php';

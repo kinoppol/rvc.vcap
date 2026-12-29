@@ -155,38 +155,48 @@ function page_ai_settings(): void
         redirect(url('ai_settings'));
     }
     $list = rows('SELECT * FROM ai_providers ORDER BY id');
-    page('ผู้ช่วย AI', function () use ($list) { ?>
-      <h1>ตั้งค่าผู้ช่วย AI</h1>
+    page('ผู้ช่วย AI', function () use ($list) {
+        page_head('ตั้งค่าผู้ช่วย AI', fn() => modal_button('m-create', 'เพิ่มผู้ให้บริการ', 'plus', 'btn primary')); ?>
       <div class="alert warn">เมื่อใช้ผู้ช่วย ข้อความสนทนาและข้อมูลแฟ้มผลงานที่ผู้ช่วยเปิดอ่านจะถูกส่งไปยังผู้ให้บริการที่เลือก ระบบไม่ส่งข้อมูลครอบครัวและเลขประชาชน ปลายทางที่เป็น http:// จะส่ง API key แบบไม่เข้ารหัส</div>
-      <form method="post" class="card form"><h2>เพิ่มผู้ให้บริการ</h2><?= csrf_field() ?><input type="hidden" name="action" value="save">
-        <label>เลือกจากค่าสำเร็จรูป<select data-preset><option value="">- กำหนดเอง -</option><?php foreach (AI_PRESETS as $n => $b): ?><option value="<?= e($b) ?>"><?= e($n) ?></option><?php endforeach; ?></select></label>
-        <div class="grid3"><label>ชื่อ *<input name="name" required></label><label>Base URL *<input name="base_url" required placeholder="https://.../v1"></label><label>API key<input type="password" name="api_key" autocomplete="new-password"></label></div>
-        <div class="row"><button class="btn primary">เพิ่ม</button></div>
-      </form>
+      <?php modal('m-create', 'เพิ่มผู้ให้บริการ', function () { ?>
+        <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="save">
+          <label>เลือกจากค่าสำเร็จรูป<select data-preset><option value="">- กำหนดเอง -</option><?php foreach (AI_PRESETS as $n => $b): ?><option value="<?= e($b) ?>"><?= e($n) ?></option><?php endforeach; ?></select></label>
+          <label>ชื่อ *<input name="name" required></label><label>Base URL *<input name="base_url" required placeholder="https://.../v1"></label><label>API key<input type="password" name="api_key" autocomplete="new-password"></label>
+          <div class="row end"><button class="btn primary">เพิ่ม</button></div>
+        </form>
+      <?php }); ?>
+      <div class="card dt"><div class="scroll"><table class="table"><thead><tr><th>ผู้ให้บริการ</th><th>สถานะ</th><th>ทดสอบล่าสุด</th><th></th></tr></thead><tbody>
       <?php foreach ($list as $p):
+          $id = (int)$p['id'];
           $models = json_decode((string)$p['models'], true) ?: [];
           $on = json_decode((string)$p['enabled_models'], true) ?: []; ?>
-        <div class="card">
-          <div class="row"><h2 class="grow"><?= e($p['name']) ?></h2><span class="badge <?= $p['enabled'] && $on ? 'ok' : '' ?>"><?= $p['enabled'] && $on ? 'เปิดใช้งาน ' . count($on) . ' โมเดล' : 'ปิด' ?></span></div>
-          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><input type="hidden" name="action" value="save">
-            <div class="grid3"><label>ชื่อ<input name="name" value="<?= e($p['name']) ?>" required></label><label>Base URL<input name="base_url" value="<?= e($p['base_url']) ?>" required></label>
-              <label>API key<input type="password" name="api_key" autocomplete="new-password" placeholder="<?= $p['api_key_enc'] ? 'บันทึกแล้ว เว้นว่างถ้าไม่เปลี่ยน' : 'ยังไม่มี' ?>"></label></div>
-            <div class="row"><button class="btn">บันทึกการเชื่อมต่อ</button></div></form>
-          <div class="row">
-            <form method="post" data-busy="กำลังทดสอบการเชื่อมต่อ"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn primary" name="action" value="test">ทดสอบและดึงรายชื่อโมเดล</button></form>
-            <form method="post"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn danger" name="action" value="delete" data-confirm="ลบผู้ให้บริการนี้?">ลบ</button></form>
-            <span class="muted grow"><?= e($p['last_test']) ?> <?= e(thai_date($p['last_test_at'], true)) ?></span>
-          </div>
-          <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><input type="hidden" name="action" value="models">
-            <label class="check"><input type="checkbox" name="enabled" value="1" <?= $p['enabled'] ? 'checked' : '' ?>> <b>เปิดใช้งานผู้ให้บริการนี้</b></label>
-            <?php if ($models): ?>
-              <input placeholder="กรองชื่อโมเดล..." data-filter="#models-<?= (int)$p['id'] ?>">
-              <div class="model-list" id="models-<?= (int)$p['id'] ?>"><?php foreach ($models as $m): ?><label class="check"><input type="checkbox" name="models[]" value="<?= e($m) ?>" <?= in_array($m, $on, true) ? 'checked' : '' ?>> <?= e($m) ?></label><?php endforeach; ?></div>
-            <?php else: ?><p class="muted">ยังไม่มีรายชื่อโมเดล ให้ทดสอบการเชื่อมต่อก่อน</p><?php endif; ?>
-            <label>เพิ่มชื่อโมเดลเอง (กรณีผู้ให้บริการไม่มีรายการ)<input name="manual"></label>
-            <div class="row"><button class="btn primary">บันทึกโมเดล</button></div>
-          </form>
-        </div>
+        <tr><td><b><?= e($p['name']) ?></b><br><small class="muted"><?= e($p['base_url']) ?></small></td>
+          <td><span class="badge <?= $p['enabled'] && $on ? 'ok' : '' ?>"><?= $p['enabled'] && $on ? 'เปิดใช้งาน ' . count($on) . ' โมเดล' : 'ปิด' ?></span></td>
+          <td class="muted"><?= e($p['last_test']) ?: '-' ?><br><small><?= e(thai_date($p['last_test_at'], true)) ?></small></td>
+          <td><div class="row end">
+            <form method="post" data-busy="กำลังทดสอบการเชื่อมต่อ"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><button class="btn small" name="action" value="test">ทดสอบและดึงโมเดล</button></form>
+            <?php modal_button("m-models-$id", 'เลือกโมเดล', '', 'btn small primary');
+            modal_button("m-edit-$id", 'แก้ไข', '', 'btn small'); ?>
+            <form method="post"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><button class="btn small danger" name="action" value="delete" data-confirm="ลบผู้ให้บริการนี้?">ลบ</button></form>
+            <?php modal("m-edit-$id", 'แก้ไขการเชื่อมต่อ', function () use ($p, $id) { ?>
+              <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="action" value="save">
+                <label>ชื่อ<input name="name" value="<?= e($p['name']) ?>" required></label><label>Base URL<input name="base_url" value="<?= e($p['base_url']) ?>" required></label>
+                <label>API key<input type="password" name="api_key" autocomplete="new-password" placeholder="<?= $p['api_key_enc'] ? 'บันทึกแล้ว เว้นว่างถ้าไม่เปลี่ยน' : 'ยังไม่มี' ?>"></label>
+                <div class="row end"><button class="btn primary">บันทึกการเชื่อมต่อ</button></div></form>
+            <?php });
+            modal("m-models-$id", 'โมเดลของ ' . $p['name'], function () use ($p, $id, $models, $on) { ?>
+              <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="action" value="models">
+                <label class="check"><input type="checkbox" name="enabled" value="1" <?= $p['enabled'] ? 'checked' : '' ?>> <b>เปิดใช้งานผู้ให้บริการนี้</b></label>
+                <?php if ($models): ?>
+                  <input placeholder="กรองชื่อโมเดล..." data-filter="#models-<?= $id ?>">
+                  <div class="model-list" id="models-<?= $id ?>"><?php foreach ($models as $m): ?><label class="check"><input type="checkbox" name="models[]" value="<?= e($m) ?>" <?= in_array($m, $on, true) ? 'checked' : '' ?>> <?= e($m) ?></label><?php endforeach; ?></div>
+                <?php else: ?><p class="muted">ยังไม่มีรายชื่อโมเดล ให้กด "ทดสอบและดึงโมเดล" ก่อน</p><?php endif; ?>
+                <label>เพิ่มชื่อโมเดลเอง (กรณีผู้ให้บริการไม่มีรายการ)<input name="manual"></label>
+                <div class="row end"><button class="btn primary">บันทึกโมเดล</button></div>
+              </form>
+            <?php }); ?></div></td></tr>
       <?php endforeach;
-    });
+      if (!$list): ?><tr><td colspan="4" class="center muted dt-empty">ยังไม่มีผู้ให้บริการ กด "เพิ่มผู้ให้บริการ" เพื่อเริ่ม</td></tr><?php endif; ?>
+      </tbody></table></div></div>
+    <?php });
 }
